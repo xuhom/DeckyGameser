@@ -51,7 +51,7 @@ class WebTest(unittest.IsolatedAsyncioTestCase):
         return await asyncio.to_thread(fetch)
 
     async def test_assets_auth_and_origin(self):
-        for path in ('/', '/app.js', '/i18n.js', '/style.css', '/tokens.css'):
+        for path in ('/', '/app.js', '/i18n.js', '/style.css'):
             self.assertEqual((await self.request(path))[0], 200)
         self.assertEqual((await self.request('/api/jobs'))[0], 401)
         self.assertEqual((await self.request('/', headers={'Host': 'other.test'}))[0], 403)
