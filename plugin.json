@@ -1,0 +1,10 @@
+{
+  "name": "Decky Gameser",
+  "author": "Decky Gameser contributors",
+  "flags": [],
+  "api_version": 1,
+  "publish": {
+    "tags": ["games", "utilities"],
+    "description": "Install game archives and add non-Steam games to your library."
+  }
+}

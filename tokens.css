@@ -1,0 +1,59 @@
+/* Hallmark · macrostructure: split-pane operations console · tone: utilitarian · anchor hue: mint */
+/* Hallmark · pre-emit critique: P5 H5 E4 S5 R5 V4 */
+:root {
+  --stone-12: oklch(16% 0.015 250);
+  --stone-11: oklch(20% 0.018 250);
+  --stone-10: oklch(25% 0.021 250);
+  --stone-9: oklch(32% 0.026 250);
+  --stone-7: oklch(54% 0.035 250);
+  --stone-4: oklch(73% 0.024 250);
+  --stone-3: oklch(84% 0.018 250);
+  --stone-1: oklch(95% 0.008 250);
+  --mint-2: oklch(85% 0.118 167);
+  --mint-3: oklch(79% 0.112 167);
+  --mint-4: oklch(73% 0.109 167);
+  --red-2: oklch(80% 0.117 23);
+  --red-3: oklch(74% 0.124 23);
+  --amber-2: oklch(84% 0.107 80);
+
+  --color-canvas: var(--stone-12);
+  --color-panel: var(--stone-11);
+  --color-hover: var(--stone-10);
+  --color-pressed: var(--stone-9);
+  --color-rule: var(--stone-9);
+  --color-control: var(--stone-7);
+  --color-muted: var(--stone-4);
+  --color-secondary: var(--stone-3);
+  --color-text: var(--stone-1);
+  --color-accent: var(--mint-2);
+  --color-accent-hover: var(--mint-3);
+  --color-accent-pressed: var(--mint-4);
+  --color-on-accent: var(--stone-12);
+  --color-danger: var(--red-2);
+  --color-danger-hover: var(--red-3);
+  --color-warning: var(--amber-2);
+  --color-scrim: oklch(10% 0.01 250 / 80%);
+
+  --font-body: system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
+  --font-display: system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
+  --font-data: ui-monospace, "Cascadia Mono", Menlo, monospace;
+  --text-sm: .875rem;
+  --text-body: 1rem;
+  --text-heading: 1.125rem;
+  --text-display: clamp(1.875rem, 1.45rem + 2vw, 2.75rem);
+  --space-xs: .25rem;
+  --space-sm: .5rem;
+  --space-md: .75rem;
+  --space-lg: 1rem;
+  --space-xl: 1.5rem;
+  --space-2xl: 2rem;
+  --space-3xl: 3rem;
+  --radius-sm: .25rem;
+  --radius-panel: .5rem;
+  --rule-hairline: 1px solid var(--color-rule);
+  --rule-control: 1px solid var(--color-control);
+  --control-height: 2.75rem;
+  --layout-max: 76rem;
+  --button-primary-bg: var(--color-accent);
+  --button-primary-text: var(--color-on-accent);
+}

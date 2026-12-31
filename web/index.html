@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>DeckyGameser · 游戏安装控制台</title>
+  <link rel="stylesheet" href="/tokens.css">
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <a href="#main" class="skip" data-i18n="skip">跳到主要内容</a>
+  <header class="masthead">
+    <div class="wrap masthead-inner">
+      <p class="product">DeckyGameser</p>
+      <div class="connection">
+        <label for="ui-language" data-i18n="language">界面语言</label>
+        <select id="ui-language" class="language-picker">
+          <option value="zh-CN" lang="zh-CN">简体中文</option>
+          <option value="zh-TW" lang="zh-TW">繁體中文</option>
+          <option value="en" lang="en">English</option>
+        </select>
+        <span class="connection-state" id="connection" role="status" data-state="locked">未连接</span>
+        <button id="disconnect" class="quiet" type="button" hidden data-i18n="disconnect">断开连接</button>
+      </div>
+    </div>
+  </header>
+  <main id="main" class="wrap" tabindex="-1">
+    <div class="title-block">
+      <h1 data-i18n="title">游戏安装控制台</h1>
+      <p data-i18n="intro">在 Steam Deck 上提交安装任务、查看进度并管理已安装的游戏。</p>
+    </div>
+    <section id="auth" class="panel auth" aria-labelledby="auth-heading">
+      <h2 id="auth-heading" data-i18n="connectHeading">连接到 Steam Deck</h2>
+      <p id="auth-hint" data-i18n="connectHint">从 DeckyGameser 插件打开 WebUI 可自动连接，也可在此粘贴插件提供的访问令牌。</p>
+      <form id="token-form">
+        <label for="token" data-i18n="accessToken">访问令牌</label>
+        <div class="auth-row">
+          <input id="token" type="password" autocomplete="off" spellcheck="false" autocapitalize="off" required aria-describedby="auth-hint">
+          <button class="primary" type="submit" data-i18n="connect">连接</button>
+        </div>
+        <p id="auth-message" class="message" role="alert"></p>
+      </form>
+    </section>
+    <div id="workspace" class="workspace" hidden>
+      <div class="workspace-nav">
+        <button id="new-job" class="primary" type="button" aria-haspopup="dialog" aria-controls="create-dialog" data-i18n="newJob">新建</button>
+        <button id="toggle-settings" class="quiet" type="button" aria-controls="settings" aria-expanded="false" data-i18n="showSettings">打开设置</button>
+      </div>
+      <section class="panel settings" id="settings" aria-labelledby="settings-heading" hidden>
+        <div class="panel-head queue-head">
+          <h2 id="settings-heading" data-i18n="settings">设置</h2>
+          <button id="refresh-settings" class="quiet" type="button" data-i18n="refresh">刷新</button>
+        </div>
+        <form id="settings-form" class="fields">
+          <p id="settings-mode" class="hint" role="status"></p>
+          <fieldset id="directory-settings" class="settings-group" hidden>
+            <legend data-i18n="generalSettings">目录与界面</legend>
+            <div class="field"><label for="settings-game-root" data-i18n="game_root">PC 游戏默认安装目录</label><input id="settings-game-root" name="game_root" spellcheck="false" aria-describedby="settings-root-hint"></div>
+            <div class="field"><label for="settings-rom-root" data-i18n="rom_root">Switch ROM 安装目录</label><input id="settings-rom-root" name="rom_root" spellcheck="false" aria-describedby="settings-root-hint"></div>
+            <p class="hint" id="settings-root-hint" data-i18n="rootHint"></p>
+            <div class="field" id="launch-settings" hidden>
+              <label for="default-launch" data-i18n="default_launch_options">默认命令行（Steam 启动选项）</label>
+              <input id="default-launch" name="default_launch_options" maxlength="2048" spellcheck="false" autocomplete="off" placeholder="LANG=zh_CN.UTF-8 %command%" aria-describedby="launch-hint">
+              <p class="hint" id="launch-hint" data-i18n="launchOptionsHint"></p>
+            </div>
+            <div class="field"><label for="settings-download-root" data-i18n="download_root">临时下载目录</label><input id="settings-download-root" name="download_root" spellcheck="false" aria-describedby="settings-download-hint"><p class="hint" id="settings-download-hint" data-i18n="downloadRootHint"></p></div>
+            <div class="field"><label for="settings-language" data-i18n="language">界面语言</label>
+              <select id="settings-language" name="language">
+                <option value="zh-CN" lang="zh-CN">简体中文</option><option value="zh-TW" lang="zh-TW">繁體中文</option><option value="en" lang="en">English</option>
+              </select>
+            </div>
+          </fieldset>
+          <fieldset id="web-settings" class="settings-group" hidden>
+            <legend data-i18n="webSettings">WebUI 访问</legend>
+            <div class="field"><label for="web-host" data-i18n="web_host">WebUI 监听地址</label><input id="web-host" name="web_host" spellcheck="false" aria-describedby="web-restart" required></div>
+            <div class="field"><label for="web-port" data-i18n="web_port">WebUI 监听端口</label><input id="web-port" name="web_port" type="number" min="1" max="65535" step="1" inputmode="numeric" aria-describedby="web-restart" required></div>
+            <p id="web-restart" class="hint" data-i18n="webRestart"></p>
+          </fieldset>
+          <fieldset id="cloud-settings" class="settings-group" hidden>
+            <legend data-i18n="cloudSettings">115 分享解析</legend>
+            <p class="hint" data-i18n="cloudAccountsWebHint"></p>
+            <div class="field"><label for="resolver-url" data-i18n="share_resolver_url">分享解析服务 URL</label><input id="resolver-url" name="share_resolver_url" type="url" spellcheck="false" aria-describedby="resolver-status"></div>
+            <p id="resolver-status" class="hint"></p>
+            <p class="hint"><span data-i18n="share_resolver_token"></span>: <span id="resolver-token-status"></span></p>
+            <div id="resolver-token-edit" class="secret-fields" hidden>
+              <div class="field"><label for="resolver-token" data-i18n="share_resolver_token">分享解析服务令牌</label><input id="resolver-token" name="share_resolver_token" type="password" autocomplete="new-password" aria-describedby="resolver-token-hint"><p id="resolver-token-hint" class="hint" data-i18n="secretHint"></p></div>
+              <label class="toggle"><input id="clear-resolver" type="checkbox"><span data-i18n="clearResolverToken"></span></label>
+            </div>
+          </fieldset>
+          <fieldset id="art-settings" class="settings-group" hidden>
+            <legend data-i18n="secretsSettings">封面与解压</legend>
+            <p class="hint"><span data-i18n="steamgriddb_api_key"></span>: <span id="grid-key-status"></span></p>
+            <p id="password-count" class="hint"></p>
+            <div id="archive-secrets-edit" class="secret-fields" hidden>
+              <div class="field"><label for="grid-key" data-i18n="steamgriddb_api_key">SteamGridDB API 密钥</label><input id="grid-key" name="steamgriddb_api_key" type="password" autocomplete="new-password" aria-describedby="grid-key-hint"><p id="grid-key-hint" class="hint" data-i18n="secretHint"></p></div>
+              <label class="toggle"><input id="clear-grid" type="checkbox"><span data-i18n="clearGridKey"></span></label>
+              <div class="field"><label for="archive-passwords" data-i18n="archive_passwords">常用解压密码</label><textarea id="archive-passwords" name="archive_passwords" rows="3" autocomplete="off" spellcheck="false" aria-describedby="passwords-hint"></textarea><p id="passwords-hint" class="hint" data-i18n="passwordsHint"></p></div>
+              <label class="toggle"><input id="clear-passwords" type="checkbox"><span data-i18n="clearPasswords"></span></label>
+            </div>
+          </fieldset>
+          <div class="form-end">
+            <button id="save-settings" type="submit" class="primary" data-i18n="save" hidden>保存设置</button>
+            <p id="settings-message" class="message" role="status"></p>
+          </div>
+        </form>
+      </section>
+
+      <dialog id="create-dialog" aria-labelledby="create-heading">
+        <div class="panel-head queue-head"><h2 id="create-heading" data-i18n="create">新建安装任务</h2><button type="button" class="quiet" id="cancel-job" data-i18n="cancel">取消</button></div>
+        <form id="job-form" class="fields">
+          <div class="field">
+            <label for="job-kind" data-i18n="jobKind">安装类型</label>
+            <select id="job-kind" name="kind" aria-describedby="rom-hint">
+              <option value="game" data-i18n="game">PC 游戏</option>
+              <option value="rom" data-i18n="rom">Switch ROM</option>
+            </select>
+            <p id="rom-hint" class="hint" data-i18n="romHint" hidden></p>
+          </div>
+          <div class="field">
+            <label for="game-name" data-i18n="jobName">游戏名称 <span class="muted">（必填）</span></label>
+            <input id="game-name" name="name" required maxlength="160" placeholder="输入游戏名称" data-i18n-placeholder="namePlaceholder">
+          </div>
+          <fieldset class="sources">
+            <legend data-i18n="sources">安装来源</legend>
+            <p id="source-hint" class="hint" data-i18n="sourceHint">填写 HTTPS 下载直链，或百度网盘、夸克网盘、115 的 HTTPS 分享链接。</p>
+            <div class="field">
+              <label for="links" data-i18n="links">来源链接 <span class="muted">（必填）</span></label>
+              <textarea id="links" name="links" required rows="3" spellcheck="false" placeholder="每行一条 HTTPS 链接" data-i18n-placeholder="linksPlaceholder" aria-describedby="source-hint source-error"></textarea>
+            </div>
+            <div class="field">
+              <label for="access-code" data-i18n="accessCode">分享提取码（可选）</label>
+              <input id="access-code" name="access_code" type="password" autocomplete="off" aria-describedby="access-code-hint">
+              <p id="access-code-hint" class="hint" data-i18n="accessCodeHint"></p>
+            </div>
+            <p id="source-error" class="message" role="alert"></p>
+          </fieldset>
+          <details id="game-options">
+            <summary data-i18n="advanced">高级选项</summary>
+            <div class="options fields">
+              <div class="field">
+                <label for="entrypoint" data-i18n="entry">启动程序</label>
+                <input id="entrypoint" name="entrypoint" spellcheck="false" placeholder="例如 bin/game.exe（相对路径）" data-i18n-placeholder="entryPlaceholder">
+              </div>
+              <div class="field">
+                <label for="archive-password" data-i18n="archivePassword">解压密码</label>
+                <input id="archive-password" name="archive_password" type="password" autocomplete="off">
+              </div>
+              <div class="field">
+                <label for="genre" data-i18n="genre">游戏类型</label>
+                <input id="genre" name="genre" placeholder="例如 动作" data-i18n-placeholder="genrePlaceholder">
+              </div>
+              <div class="field">
+                <label for="input-mode" data-i18n="inputMode">输入方式</label>
+                <select id="input-mode" name="input_mode">
+                  <option value="auto" data-i18n="auto">自动</option>
+                  <option value="gamepad" data-i18n="gamepad">手柄</option>
+                  <option value="keyboard" data-i18n="keyboard">键盘和鼠标</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="proton" data-i18n="proton">Proton 兼容工具</label>
+                <input id="proton" name="proton" spellcheck="false" value="auto" aria-describedby="proton-hint">
+                <p id="proton-hint" class="hint" data-i18n="protonHint">auto 为 Windows 游戏请求 GE-Proton11-9-x86_64；填 none 或清空可取消强制兼容工具。</p>
+              </div>
+              <div class="field">
+                <label for="grid-id" data-i18n="gridId">素材 ID（可选）</label>
+                <div class="art-picker">
+                  <select id="art-source" data-i18n-aria-label="artSource" aria-label="素材来源"><option value="steam_store_id">Steam</option><option value="steamgriddb_id">SteamGridDB</option></select>
+                  <input id="grid-id" name="art_id" type="number" min="1" max="2147483647" step="1" inputmode="numeric" placeholder="AppID" aria-describedby="art-hint">
+                </div>
+                <p class="hint" id="art-hint" data-i18n="artHint"></p>
+                <a id="steamdb-search" target="_blank" rel="noopener noreferrer" data-i18n="steamdbSearch" hidden></a>
+              </div>
+              <div class="field">
+                <label for="game-root" data-i18n="installRoot">安装目录</label>
+                <input id="game-root" name="game_root" spellcheck="false" placeholder="留空使用默认目录" aria-describedby="root-hint">
+                <p id="root-hint" class="hint" data-i18n="rootHint">须为用户主目录或 /run/media/用户名 下的专用子目录。</p>
+              </div>
+            </div>
+          </details>
+          <div class="form-end">
+            <button id="submit-job" class="primary" type="submit" data-i18n="submit">提交安装</button>
+            <p id="form-message" class="message" role="status"></p>
+          </div>
+        </form>
+      </dialog>
+      <section class="panel queue" id="queue" aria-labelledby="queue-heading" tabindex="-1">
+        <div class="panel-head queue-head">
+          <div><h2 id="queue-heading" data-i18n="queue">安装队列</h2><p id="queue-meta" class="hint" data-i18n="jobsLoading">正在读取任务…</p></div>
+          <button id="refresh" class="quiet" type="button" data-i18n="refresh">刷新</button>
+        </div>
+        <p id="queue-message" class="message" role="status"></p>
+        <div id="queue-empty" class="empty">
+          <p id="queue-empty-title" data-i18n="jobsLoading">正在读取任务</p>
+          <p id="queue-empty-note" class="hint" data-i18n="loading">请稍候。</p>
+        </div>
+        <ul id="jobs" class="jobs" aria-label="安装任务" data-i18n-aria-label="jobs"></ul>
+      </section>
+      <section id="library" aria-labelledby="library-heading" tabindex="-1">
+        <div class="library-head"><h2 id="library-heading" data-i18n="library">已安装游戏</h2><span id="library-count"></span></div>
+        <p id="library-empty" class="hint" data-i18n="libraryEmpty"></p>
+        <ul id="games" aria-labelledby="library-heading"></ul>
+        <aside id="device-info" class="device-info" aria-label="设备信息" data-i18n-aria-label="device" hidden>
+          <p id="default-root-row" hidden><span data-i18n="defaultRoot">默认安装目录</span> <code id="default-root"></code></p>
+          <p id="steam-note" hidden></p>
+        </aside>
+      </section>
+    </div>
+    <noscript><p>此控制台需要 JavaScript 才能连接到 Steam Deck。</p></noscript>
+  </main>
+
+  <dialog id="delete-dialog" aria-labelledby="delete-heading" aria-describedby="delete-description">
+    <form method="dialog">
+      <h2 id="delete-heading" data-i18n="deleteHeading">删除安装任务？</h2>
+      <p id="delete-description"></p>
+      <div class="dialog-actions">
+        <button value="cancel" autofocus data-i18n="cancel">取消</button>
+        <button value="delete" class="danger" data-i18n="confirmDelete">确认删除</button>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>

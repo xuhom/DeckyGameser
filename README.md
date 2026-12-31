@@ -1,0 +1,150 @@
+# Decky Gameser
+
+基于 [Decky 官方插件模板](https://github.com/SteamDeckHomebrew/decky-plugin-template) 的 Steam Deck 游戏安装管理器。Decky 菜单和 WebUI 共用同一队列。只安装你有权下载且信任来源的游戏；插件不会自动执行归档中的任何程序。
+
+## 构建与安装
+
+```sh
+pnpm install --frozen-lockfile
+pnpm test
+pnpm run typecheck
+node --test src/steam.test.mjs
+pnpm run package
+```
+
+将 `dist/DeckyGameser.zip` 复制到 Steam Deck，在游戏模式下开启 Decky 开发者模式，然后使用开发者页的 ZIP 安装功能。不要使用 GitHub 自动生成的源码 ZIP。安装后打开 Decky Gameser；WebUI 地址与访问令牌可以从插件面板查看。默认地址为 `http://127.0.0.1:8097/`。可选监听 `0.0.0.0`，此时用设备的局域网 IPv4 地址访问；HTTP 不加密，只应在可信局域网内使用，不要映射到公网。远程客户端可以管理任务，不能修改插件设置。
+
+在 **Decky Gameser → 设置 → WebUI → 自定义 WebUI 访问令牌** 中可配置固定令牌（16–128 个英文字母、数字、连字符或下划线；建议使用随机字符，不要复用密码）。保存立即生效，重启后仍可使用，旧令牌不再有效。输入框留空不会更改令牌；开启「切换回随机令牌」并保存后，插件立即生成随机令牌，并在每次重启后重新生成。WebUI 不读取或修改此设置。
+
+## 安装游戏
+
+1. **直链**：填游戏名称及公网上可直接访问的 HTTPS 压缩包 URL。多卷每行填一个 URL，插件按真实文件名识别并排序；需提交完整卷集，不能仅凭一条直链猜测其他卷的地址。
+2. **百度 / 夸克 / 115**：插件按分享链接识别服务商。可使用授权的本机客户端或独立的分享解析服务；115 使用解析服务。已移除 OpenList，升级会丢弃旧挂载设置并停止未完成的挂载任务，请用原分享链接重新提交。已安装游戏不受影响。
+3. 选择游戏目录（默认 `$HOME/Games/DeckyGameser`）。每个游戏进入独立的 `gameser-<任务ID>` 受管目录；归档只有一个安全顶层目录时保留其名称，否则使用清理后的游戏名。插件筛除卸载器、配置工具等辅助程序并对候选入口排序；无法明确选择时，在任务高级选项填写**归档内**启动文件相对路径，例如 `Game/Game.exe`。插件不运行安装器或归档中的程序。
+4. 保持 Steam 游戏模式下的 Decky 前端运行。解压完成后才注册非 Steam 快捷方式；Windows `.exe` 默认请求 `GE-Proton11-9-x86_64`，需提前安装到 Steam，插件不下载 Proton。WebUI 可指定兼容工具 ID 或不强制 Proton。手柄模式会尝试应用模板；键鼠模板需在 Steam 中手动选择。
+5. 设置 SteamGridDB API Key 后，插件按游戏名称搜索，或使用 WebUI 提供的 SteamGridDB 游戏 ID，获取封面、背景和 Logo。名称匹配不唯一时建议填 ID。无需图片即可完成注册。
+
+### 格式与管理
+
+- 支持 RAR 单卷或原生分卷（`game.part01.rar`、`game.part02.rar`，或旧式 `game.rar`、`game.r00`、`game.r01`），支持在 WebUI「高级选项」提供解压密码。请在 Steam Deck 准备 RARLAB 的 UnRAR 命令行工具，让 Decky 后端能在 `PATH` 找到 `unrar`，或在下方配置中填写 `unrar_path` 的绝对路径；安装包不内置该程序。
+- 支持 ZIP（Stored/Deflate，可提供传统 ZIP 密码）、TAR、TAR.GZ/TGZ，以及这些文件按字节切开的 `.001`、`.002` 等连续分卷。暂不支持原生分卷 ZIP、7z 或 AES 加密 ZIP。
+- 游戏直接解压到安装根目录下独占的 `gameser-<任务ID>/`。解压期间目录可见，校验和入口识别完成后才注册 Steam。暂停、失败或停止时清理未完成的输出，请勿往安装中的目录添加个人文件。
+- 百度 CLI（同目录单一连续卷组）和逐卷 HTTPS 直链按需取卷。按字节切分的普通 ZIP/ZIP64（Stored/Deflate，本地头含大小）及 TAR 在成员写完后回收已读完的本地卷；跨卷成员完成前不回收相关卷。ZIP 还会检查成员 CRC 和末尾中央目录。暂停、失败或兼容回退后可能需要重新下载已释放的卷。夸克 CLI 仍先下载整个分享。不会删除云端或用户自备源文件。
+- TAR.GZ/TGZ 按需读取，校验压缩流尾后回收。加密或使用数据描述符的 ZIP 走完整卷兼容模式。RAR 自解压 `.exe` 只解包不执行；原生 RAR 超过三卷时可先解出前三卷中的完整成员，但 UnRAR 需全卷复验，不能提前释放。按字节切分的 RAR 仍需合并后解包。
+- 暂停保留可重用的下载数据；恢复解压从头开始。停止不会安装游戏；删除会尝试清除任务文件和对应的 Steam 快捷方式，操作前请备份游戏存档。Steam 注册失败可重试；需要 Steam 前端的删除会等待游戏模式。
+- Switch ROM 任务支持直接下载单个 `.nsp` 或 `.xci` 文件，不解压、不修改 ROM、不注册 Steam 快捷方式。默认放在 `$HOME/Emulation/roms/switch/gameser-<任务ID>/`，可在设置中更改根目录。仅导入你有权使用的文件。
+
+## 配置
+
+Decky 菜单和本机 WebUI 都可设置语言（简体中文、繁体中文、英文）、安装目录、API Key 和默认解压密码。解压优先使用任务密码，没填则先尝试无密码；只在识别到密码错误后按列表顺序重试。Web 监听地址及端口改动需重新加载插件。
+
+**临时下载目录**（`download_root`）与游戏、ROM 安装目录独立。留空使用 `$HOME/.cache/decky-gameser/downloads`，建议放在 Btrfs、ext4 等支持 Linux 私有目录权限的文件系统上；游戏仍可装到挂载盘。成功发布游戏或 ROM 文件后自动删除该任务的本地下载缓存（包括压缩包及分卷），无需等待 Steam 注册；暂停和失败保留可用缓存。此操作不删除网盘转存副本。任务首次选定缓存路径后，设置变更不会搬移其缓存；升级前尚未完成的任务可点继续，沿用原安装路径并使用新的缓存设置，旧缓存不会搬移。
+
+插件设置目录下的 `config.json` 通常位于 `~/homebrew/settings/DeckyGameser/config.json`。插件以 `0600` 保存设置；不要把含密码和密钥的文件提交到仓库。
+
+```json
+{
+  "game_root": "/home/deck/Games/DeckyGameser",
+  "rom_root": "/home/deck/Emulation/roms/switch",
+  "download_root": "",
+  "share_resolver_url": "",
+  "share_resolver_token": "",
+  "archive_passwords": [],
+  "steamgriddb_api_key": "",
+  "language": "zh-CN",
+  "web_host": "127.0.0.1",
+  "web_port": 8097
+}
+```
+
+还可设置 `unrar_path`（例如 `/home/deck/.local/bin/unrar`）、`max_download_bytes`（默认 256 GiB）、`max_extract_bytes`（默认 512 GiB）、`max_archive_members`（默认 100000）。请为落盘解压预留压缩包和展开内容所需的空间。
+
+### 百度、夸克：授权客户端转存后下载
+
+1. **百度**：安装 Linux 版 [BaiduPCS-Go v4.0.2](https://github.com/qjfoidnh/BaiduPCS-Go/releases/tag/v4.0.2)。在桌面模式下用 Decky 所在的普通用户登录，不要用 `sudo`。先创建专用目录，例如 `/home/deck/.config/decky-gameser-baidu`（建议权限 `0700`），再设置 `BAIDUPCS_GO_CONFIG_DIR` 指向该目录，用上游客户端的登录流程完成授权。插件运行期间不要同时用这个专用配置操作远程工作目录。此适配版本需要四位分享提取码，支持填入表单或从链接的 `pwd` 参数读取；无提取码的链接请走其他已授权来源。
+2. **夸克**：安装 [夸克网盘官方 CLI 1.0.26](https://github.com/quark-clouddrive/quarkclouddrive_offical/releases/tag/quarkclouddrive-v1.0.26)，用同一普通用户按官方流程登录。插件不保存账号密码、Cookie 或登录令牌，只调用已登录的客户端。
+3. 在本机插件设置目录的 `config.json` 中合并相应字段，然后重载插件。可只配置其中一个网盘。可执行文件路径只通过本地文件设置，不接受 WebUI 修改：
+
+   ```json
+   {
+     "baidu_cli_path": "/home/deck/.local/bin/BaiduPCS-Go",
+     "baidu_config_dir": "/home/deck/.config/decky-gameser-baidu",
+     "quark_cli_path": "/home/deck/.local/bin/quarkclouddrive"
+   }
+   ```
+
+4. 打开 **Decky Gameser → 设置 → 网盘账号**，可查看状态及登录指引。登录由上游客户端完成，插件不代填凭据或内嵌授权网页；百度状态检测只能确认本地已选账号。夸克 CLI 如拒绝当前运行环境，直接下载不可用，请使用服务商允许的授权分享解析服务。
+5. 粘贴一条分享链接并填写所需提取码。分享中应只有一套受支持的压缩包或一个 Switch ROM。该流程会占用云盘空间，插件不会删除云端转存副本。转存结果不明时不会自动重复转存，请先到网盘确认。两个客户端均不随 ZIP 分发。
+
+CLI 路径必须指向你信任的程序。开启局域网 WebUI 后，持令牌的人也可提交触发云端转存的任务；不想共享这一权限时保持回环监听。
+
+### 接入授权分享解析服务
+
+只把分享链接和提取码交给你信任的服务。`share_resolver_url` 填服务的 HTTPS 接口，或 Steam Deck 本机回环 HTTP 接口。插件向该地址发出 JSON POST，可附加仅对该服务使用的 Bearer 令牌。接口请求示例：
+
+```json
+{"provider":"quark","share_url":"https://pan.quark.cn/s/example","access_code":"","kind":"game"}
+```
+
+`provider` 为 `baidu`、`quark` 或 `115`，`kind` 为 `game` 或 `rom`。服务须以 `200 application/json` 返回真实文件名和无需额外请求头的公网 HTTPS 文件地址，多个分卷按顺序返回：
+
+```json
+{"files":[{"name":"Example.zip","url":"https://downloads.example.com/signed-file"}]}
+```
+
+分享解析服务需要自行处理网盘授权、文件选择和实际直链生成；此插件不附带解析服务。暂停后恢复任务会重新解析，若签名链接变更，下载可能从头开始。
+
+## 验收状态
+
+开发测试使用本地归档、模拟 HTTP 响应、临时下载目录和模拟 Steam 接口。本版未在实体 Steam Deck 或 Ally 上验证真实百度 / 夸克 / 115 登录、授权下载以及 Steam 注册。
+
+## 已知问题与遗留任务
+
+### 可执行文件识别增强（2026-12-30）
+
+**问题**：用户报告"定海"任务失败，错误提示"找不到唯一启动文件"，但确认压缩包内包含 `Dinghai/Project.exe`。
+
+**修复状态**：✅ 已完成代码增强
+
+**改进内容**：
+- 增强 `py_modules/gameser_layout.py` 的 `_program_kind()` 函数，添加常见游戏启动器名称识别（start/game/launch/play/run/main/begin）
+- 改进错误消息：歧义情况下提示用户在 WebUI "启动文件"字段指定路径；无可执行文件时提示确认下载的是完整游戏
+- 新增 try/except OSError 防止文件访问异常
+- 新增测试 `test_no_executables_reports_missing_executable_error`
+
+**测试结果**：
+- 14 项 layout 测试通过
+- 118 项全量测试通过
+
+**部署状态**：✅ 已上传到 Steam Deck
+- gameser_layout.py (7531B)
+- index.js (71464B)
+- index.js.map (1536977B)
+
+**待验证**：需要用户重启插件后验证"定海"任务是否能正确识别 Project.exe
+
+### 历史修复记录
+
+**路径空格处理**（2026-12-29）：
+- 修复含空格路径导致 Steam 无法启动游戏的问题
+- `src/steam.ts` 新增 `quotedExecutable()` 函数，路径含空格或引号时自动加双引号
+- StartDir 补结尾斜杠
+- 已部署到 ~/homebrew/plugins/DeckyGameser/dist/
+
+**Steam API 兼容**（持续改进）：
+- 支持获取封面、背景、Logo（四槽位：竖版封面、hero、logo、横版封面）
+- 优先使用 Steam API，可配置 SteamGridDB API Key 获取更好图片
+
+### 未实现功能
+
+根据用户需求，以下功能待评估或实现：
+- 自动识别游戏类型并选择手柄/键盘模式（当前需手动在 Steam 中配置）
+- 自动下载并配置默认 Proton（当前需要用户预先安装 Proton 到 Steam）
+- 批量导入多个网盘链接
+
+### 安全注意事项
+
+- 插件不会自动执行归档中的任何程序
+- 只安装用户有权下载且信任来源的游戏
+- 网盘 CLI 登录需要用户手动完成，插件不保存账号密码或登录令牌
+- 建议备份游戏存档后再使用删除功能
