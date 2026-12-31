@@ -61,10 +61,51 @@ Decky 菜单和本机 WebUI 都可设置语言（简体中文、繁体中文、�
 
 ### 百度、夸克：授权客户端转存后下载
 
-1. **百度**：安装 Linux 版 [BaiduPCS-Go v4.0.2](https://github.com/qjfoidnh/BaiduPCS-Go/releases/tag/v4.0.2)。在桌面模式下用 Decky 所在的普通用户登录，不要用 `sudo`。先创建专用目录，例如 `/home/deck/.config/decky-gameser-baidu`（建议权限 `0700`），再设置 `BAIDUPCS_GO_CONFIG_DIR` 指向该目录，用上游客户端的登录流程完成授权。插件运行期间不要同时用这个专用配置操作远程工作目录。此适配版本需要四位分享提取码，支持填入表单或从链接的 `pwd` 参数读取；无提取码的链接请走其他已授权来源。
-2. **夸克**：安装 [夸克网盘官方 CLI 1.0.26](https://github.com/quark-clouddrive/quarkclouddrive_offical/releases/tag/quarkclouddrive-v1.0.26)，用同一普通用户按官方流程登录。插件不保存账号密码、Cookie 或登录令牌，只调用已登录的客户端。
-3. 在本机插件设置目录的 `config.json` 中合并相应字段，然后重载插件。可只配置其中一个网盘。可执行文件路径只通过本地文件设置，不接受 WebUI 修改：
+#### 准备工作
 
+1. **安装 BaiduPCS-Go（百度）**
+   
+   ```bash
+   # 下载 Linux 版本
+   wget https://github.com/qjfoidnh/BaiduPCS-Go/releases/download/v4.0.2/BaiduPCS-Go-v4.0.2-linux-amd64.tar.gz
+   tar -xzf BaiduPCS-Go-v4.0.2-linux-amd64.tar.gz
+   
+   # 移动到用户目录
+   mkdir -p ~/.local/bin
+   mv BaiduPCS-Go ~/.local/bin/
+   
+   # 创建专用配置目录
+   mkdir -p ~/.config/decky-gameser-baidu
+   chmod 700 ~/.config/decky-gameser-baidu
+   
+   # 设置环境变量
+   export BAIDUPCS_GO_CONFIG_DIR=~/.config/decky-gameser-baidu
+   ```
+
+   **登录授权**：
+   ```bash
+   # 在桌面模式下运行（不要用 sudo）
+   ~/.local/bin/BaiduPCS-Go login
+   ```
+   
+   按提示扫码或输入账号密码完成登录。
+
+2. **安装夸克 CLI**
+   
+   ```bash
+   # 下载官方 CLI
+   wget https://github.com/quark-clouddrive/quarkclouddrive_offical/releases/download/quarkclouddrive-v1.0.26/quarkclouddrive-linux-x64
+   chmod +x quarkclouddrive-linux-x64
+   mv quarkclouddrive-linux-x64 ~/.local/bin/quarkclouddrive
+   
+   # 登录授权
+   ~/.local/bin/quarkclouddrive login
+   ```
+
+3. **配置插件**
+   
+   编辑 `~/homebrew/settings/DeckyGameser/config.json`：
+   
    ```json
    {
      "baidu_cli_path": "/home/deck/.local/bin/BaiduPCS-Go",
@@ -73,10 +114,58 @@ Decky 菜单和本机 WebUI 都可设置语言（简体中文、繁体中文、�
    }
    ```
 
-4. 打开 **Decky Gameser → 设置 → 网盘账号**，可查看状态及登录指引。登录由上游客户端完成，插件不代填凭据或内嵌授权网页；百度状态检测只能确认本地已选账号。夸克 CLI 如拒绝当前运行环境，直接下载不可用，请使用服务商允许的授权分享解析服务。
-5. 粘贴一条分享链接并填写所需提取码。分享中应只有一套受支持的压缩包或一个 Switch ROM。该流程会占用云盘空间，插件不会删除云端转存副本。转存结果不明时不会自动重复转存，请先到网盘确认。两个客户端均不随 ZIP 分发。
+4. **验证安装**
+   
+   打开 Decky Gameser 插件 → 设置 → 网盘账号，查看登录状态。
 
-CLI 路径必须指向你信任的程序。开启局域网 WebUI 后，持令牌的人也可提交触发云端转存的任务；不想共享这一权限时保持回环监听。
+#### 使用说明
+
+- 粘贴网盘分享链接和提取码
+- 插件会先转存到你的网盘，再下载文件
+- 转存会占用云盘空间，插件不会自动删除云端副本
+- 百度需要四位分享提取码；夸克如无提取码可留空
+- 两个客户端均不随插件分发，需自行安装
+
+#### 一键安装脚本（可选）
+
+创建 `install-cloud-tools.sh`：
+
+```bash
+#!/bin/bash
+set -e
+
+echo "安装百度网盘和夸克网盘 CLI..."
+
+# 创建目录
+mkdir -p ~/.local/bin ~/.config/decky-gameser-baidu
+
+# 安装 BaiduPCS-Go
+if [ ! -f ~/.local/bin/BaiduPCS-Go ]; then
+  echo "下载 BaiduPCS-Go..."
+  wget -O /tmp/baidu.tar.gz https://github.com/qjfoidnh/BaiduPCS-Go/releases/download/v4.0.2/BaiduPCS-Go-v4.0.2-linux-amd64.tar.gz
+  tar -xzf /tmp/baidu.tar.gz -C /tmp
+  mv /tmp/BaiduPCS-Go ~/.local/bin/
+  rm /tmp/baidu.tar.gz
+fi
+
+# 安装夸克 CLI
+if [ ! -f ~/.local/bin/quarkclouddrive ]; then
+  echo "下载夸克 CLI..."
+  wget -O ~/.local/bin/quarkclouddrive https://github.com/quark-clouddrive/quarkclouddrive_offical/releases/download/quarkclouddrive-v1.0.26/quarkclouddrive-linux-x64
+  chmod +x ~/.local/bin/quarkclouddrive
+fi
+
+echo "安装完成！"
+echo "请分别运行以下命令登录："
+echo "  ~/.local/bin/BaiduPCS-Go login"
+echo "  ~/.local/bin/quarkclouddrive login"
+```
+
+使用方法：
+```bash
+chmod +x install-cloud-tools.sh
+./install-cloud-tools.sh
+```
 
 ### 接入授权分享解析服务
 
@@ -93,6 +182,17 @@ CLI 路径必须指向你信任的程序。开启局域网 WebUI 后，持令牌
 ```
 
 分享解析服务需要自行处理网盘授权、文件选择和实际直链生成；此插件不附带解析服务。暂停后恢复任务会重新解析，若签名链接变更，下载可能从头开始。
+
+### 二维码上传功能
+
+插件支持从二维码图片中自动识别下载链接：
+
+1. 在 WebUI 新建任务时，选择"二维码上传"模式
+2. 上传包含下载链接的二维码图片（支持 JPG、PNG 等格式）
+3. 插件会自动识别并提取链接
+4. 识别成功后会自动切换到链接模式并填入链接
+
+**注意**：二维码识别功能需要在后端实现图像解析逻辑，当前版本为前端 UI 支持。
 
 ## 验收状态
 
