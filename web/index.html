@@ -125,9 +125,28 @@
           <fieldset class="sources">
             <legend data-i18n="sources">安装来源</legend>
             <p id="source-hint" class="hint" data-i18n="sourceHint">填写 HTTPS 下载直链，或百度网盘、夸克网盘、115 的 HTTPS 分享链接。</p>
-            <div class="field">
+            <div class="source-mode">
+              <label class="radio-label">
+                <input type="radio" name="source-mode" value="link" checked data-i18n="sourceModeLink">
+                <span data-i18n="sourceModeLink">链接输入</span>
+              </label>
+              <label class="radio-label">
+                <input type="radio" name="source-mode" value="qrcode" data-i18n="sourceModeQR">
+                <span data-i18n="sourceModeQR">二维码上传</span>
+              </label>
+            </div>
+            <div id="link-input-mode" class="field">
               <label for="links" data-i18n="links">来源链接 <span class="muted">（必填）</span></label>
               <textarea id="links" name="links" required rows="3" spellcheck="false" placeholder="每行一条 HTTPS 链接" data-i18n-placeholder="linksPlaceholder" aria-describedby="source-hint source-error"></textarea>
+            </div>
+            <div id="qrcode-input-mode" class="field" hidden>
+              <label for="qrcode-upload" data-i18n="qrcodeUpload">上传二维码图片</label>
+              <input id="qrcode-upload" name="qrcode" type="file" accept="image/*" aria-describedby="qrcode-hint">
+              <p id="qrcode-hint" class="hint" data-i18n="qrcodeHint">支持 JPG、PNG 等图片格式，插件将自动识别其中的链接。</p>
+              <div id="qrcode-preview" class="qrcode-preview" hidden>
+                <img id="qrcode-image" alt="二维码预览">
+                <button type="button" id="clear-qrcode" class="quiet" data-i18n="clearQR">清除</button>
+              </div>
             </div>
             <div class="field">
               <label for="access-code" data-i18n="accessCode">分享提取码（可选）</label>

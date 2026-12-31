@@ -707,6 +707,48 @@ $('art-source').addEventListener('change', () => { $('grid-id').value = ''; sync
 $('job-form').addEventListener('reset', () => queueMicrotask(syncArt));
 $("game-name").addEventListener("input", () => { $("game-name").setCustomValidity(""); syncArt(); });
 $("links").addEventListener("input", () => sourceError(""));
+
+// QR code mode switching
+const sourceModeRadios = document.querySelectorAll('input[name="source-mode"]');
+sourceModeRadios.forEach(radio => {
+  radio.addEventListener('change', (e) => {
+    const mode = e.target.value;
+    if (mode === 'qrcode') {
+      $('link-input-mode').hidden = true;
+      $('qrcode-input-mode').hidden = false;
+      $('links').required = false;
+    } else {
+      $('link-input-mode').hidden = false;
+      $('qrcode-input-mode').hidden = true;
+      $('links').required = true;
+    }
+    sourceError('');
+  });
+});
+
+// QR code file upload preview
+$('qrcode-upload').addEventListener('change', async (e) => {
+  const file = e.target.files[0];
+  if (!file) {
+    $('qrcode-preview').hidden = true;
+    return;
+  }
+  
+  const reader = new FileReader();
+  reader.onload = (event) => {
+    $('qrcode-image').src = event.target.result;
+    $('qrcode-preview').hidden = false;
+  };
+  reader.readAsDataURL(file);
+  sourceError('');
+});
+
+// Clear QR code
+$('clear-qrcode').addEventListener('click', () => {
+  $('qrcode-upload').value = '';
+  $('qrcode-preview').hidden = true;
+  sourceError('');
+});
 $("delete-dialog").addEventListener("close", (event) => {
   const id = deleteTarget;
   deleteTarget = null;

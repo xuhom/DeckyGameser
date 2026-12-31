@@ -46,6 +46,12 @@ main { padding-block-end: var(--space-3xl); }
 .language-picker { inline-size: auto; }
 .art-picker { display: grid; grid-template-columns: minmax(0, 10rem) minmax(6rem, 1fr); gap: var(--space-sm); }
 .art-picker > * { min-width: 0; }
+.source-mode { display: flex; gap: var(--space-lg); margin-block: var(--space-sm); }
+.radio-label { display: flex; align-items: center; gap: var(--space-xs); cursor: pointer; user-select: none; }
+.radio-label input[type="radio"] { cursor: pointer; }
+.qrcode-preview { display: flex; flex-direction: column; gap: var(--space-sm); margin-block-start: var(--space-sm); }
+.qrcode-preview img { max-inline-size: 200px; max-block-size: 200px; border: var(--rule-hairline); border-radius: var(--radius-small); }
+.qrcode-preview button { align-self: flex-start; }
 #steamdb-search { color: var(--color-accent); justify-self: start; padding-block: var(--space-sm); }
 .workspace-nav, .settings { grid-column: 1 / -1; }
 .workspace-nav { display: flex; flex-wrap: wrap; gap: var(--space-sm); }
