@@ -12,6 +12,9 @@ import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from socketserver import ThreadingMixIn
 
+# Mirrors gameser_queue.JOB_ID: per-day sequence ids plus legacy hex ids.
+JOB_ID = r'(?:[0-9]{8}-[1-9][0-9]*|[a-f0-9]{32})'
+
 
 def cached_cover(state, ident, item, key):
     path = state / f'cover-{ident}.img'
@@ -153,7 +156,7 @@ class Web:
             return 200, self.config.public(editable)
         if path == '/api/jobs':
             return (201, self.queue.add(payload)) if post else (200, self.queue.list())
-        cover = re.fullmatch(r'/api/jobs/([a-f0-9]{32})/cover', path)
+        cover = re.fullmatch(rf'/api/jobs/({JOB_ID})/cover', path)
         if cover and not post:
             async with self.cover_slots:
                 item = self.queue.items.get(cover[1])
@@ -166,7 +169,7 @@ class Web:
         if not post and path == '/api/info':
             return 200, {'game_root': str(self.queue.root('')),
                          'steam_note': 'Steam 注册或移除快捷方式需要 Decky 插件在 Steam 游戏模式中运行。'}
-        refresh = re.fullmatch(r'/api/jobs/([a-f0-9]{32})/refresh_artwork', path)
+        refresh = re.fullmatch(rf'/api/jobs/({JOB_ID})/refresh_artwork', path)
         if post and refresh:
             item = self.queue.items.get(refresh[1])
             if item is None:
@@ -183,11 +186,11 @@ class Web:
                         steam_blocked=False, creation_pending=False)
             self.queue.save()
             return 200, self.queue.public(item)
-        match = re.fullmatch(r'/api/jobs/([a-f0-9]{32})/(pause|resume|stop|delete|retry_steam)', path)
+        match = re.fullmatch(rf'/api/jobs/({JOB_ID})/(pause|resume|stop|delete|retry_steam)', path)
         if post and match:
             result = self.queue.action(*match.groups())
             return 200, result if result is not None else {}
-        select_entry = re.fullmatch(r'/api/jobs/([a-f0-9]{32})/select_entry', path)
+        select_entry = re.fullmatch(rf'/api/jobs/({JOB_ID})/select_entry', path)
         if post and select_entry:
             entry = payload.get('entry') if isinstance(payload, dict) else None
             return 200, self.queue.select_entry(select_entry[1], entry)

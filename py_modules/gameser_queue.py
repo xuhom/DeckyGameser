@@ -5,7 +5,7 @@ import re
 import shutil
 import stat
 import threading
-import uuid
+from datetime import datetime
 from pathlib import Path, PurePosixPath
 from urllib.parse import unquote, urlsplit
 
@@ -15,6 +15,11 @@ from gameser_shares import share_provider
 PUBLIC = ('id', 'name', 'provider', 'kind', 'status', 'progress', 'detail', 'warning', 'executable', 'steam_blocked',
           'steam_app_id', 'genre', 'input_mode', 'proton', 'executable_candidates')
 PRIVATE_SOURCE = ('url', 'password', 'volumes', 'share_url', 'access_code')
+
+# Job ids: new tasks use a per-day sequence "yyyyMMdd-n" (easy to find folders by date);
+# legacy hex ids stay valid so existing installations keep working.
+JOB_ID = r'(?:[0-9]{8}-[1-9][0-9]*|[a-f0-9]{32})'
+JOB_ID_RE = re.compile(JOB_ID)
 
 
 def default_download_root(home):
@@ -113,7 +118,7 @@ class Queue:
 
     def paths(self, item):
         root = self.root(item['root'])
-        if str(root) != item['root'] or not re.fullmatch(r'[a-f0-9]{32}', item['id']):
+        if str(root) != item['root'] or not JOB_ID_RE.fullmatch(item['id']):
             raise ValueError('受管目录发生变化，已拒绝操作。')
         cache_root = self.download_root(item.get('download_root', ''))
         if item.get('download_root') and str(cache_root) != item['download_root']:
@@ -125,6 +130,27 @@ class Queue:
         if any(path.is_symlink() for path in paths):
             raise ValueError('受管目录不得是符号链接。')
         return paths
+
+    def next_id(self, root):
+        day = datetime.now().strftime('%Y%m%d')
+        used = set()
+        for key in self.items:
+            match = re.fullmatch(re.escape(day) + r'-([1-9][0-9]*)', key)
+            if match:
+                used.add(match.group(1))
+        try:
+            entries = os.listdir(root)
+        except OSError:
+            entries = []
+        for name in entries:
+            match = re.fullmatch(re.escape(('gameser-' if not name.startswith('.') else '.gameser-part-') + day)
+                                 + r'-([1-9][0-9]*)', name)
+            if match:
+                used.add(match.group(1))
+        seq = 1
+        while str(seq) in used:
+            seq += 1
+        return f'{day}-{seq}'
 
     def download_root(self, value=''):
         return self.root(value or self.settings.get('download_root') or str(default_download_root(self.home)))
@@ -194,7 +220,7 @@ class Queue:
         password = data.get('archive_password', '')
         if not isinstance(password, str) or len(password) > 512 or '\x00' in password:
             raise ValueError('压缩包密码无效。')
-        item = dict(id=uuid.uuid4().hex, name=name, provider=provider, root=str(root), status='queued', kind=kind,
+        item = dict(id=self.next_id(root), name=name, provider=provider, root=str(root), status='queued', kind=kind,
                     legacy_download=False, direct_install=True,
                     progress=0, detail='等待安装', warning='', steam_app_id=0, executable='',
                     entrypoint=entrypoint, input_mode=mode, genre=text(data, 'genre', limit=128),

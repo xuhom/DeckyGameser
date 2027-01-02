@@ -2,6 +2,7 @@ import asyncio
 import tempfile
 import unittest
 from pathlib import Path
+from datetime import datetime
 
 from gameser_queue import Queue, classify
 
@@ -40,6 +41,30 @@ class QueueTest(unittest.IsolatedAsyncioTestCase):
     async def test_reject_unmanaged_root(self):
         with self.assertRaises(ValueError):
             self.queue.add({'name': 'Example', 'links': ['https://example.com/game.zip'], 'game_root': '/'})
+
+    async def test_ids_use_daily_sequence(self):
+        day = datetime.now().strftime('%Y%m%d')
+        first = self.queue.add({'name': 'A', 'links': ['https://example.com/a.zip']})
+        await self.queue.tasks[first['id']]
+        second = self.queue.add({'name': 'B', 'links': ['https://example.com/b.zip']})
+        await self.queue.tasks[second['id']]
+        self.assertRegex(first['id'], rf'^{day}-[1-9][0-9]*$')
+        self.assertRegex(second['id'], rf'^{day}-[1-9][0-9]*$')
+        self.assertNotEqual(first['id'], second['id'])
+        self.assertEqual(int(second['id'].split('-')[1]), int(first['id'].split('-')[1]) + 1)
+
+    async def test_legacy_hex_ids_and_sequence_skip(self):
+        day = datetime.now().strftime('%Y%m%d')
+        root = self.home / 'Games' / 'DeckyGameser'
+        root.mkdir(parents=True)
+        (root / f'gameser-{day}-1').mkdir()
+        item = {'id': 'a' * 32, 'root': str(root), 'download_root': ''}
+        self.queue.items[item['id']] = item
+        self.assertEqual(self.queue.next_id(root), f'{day}-2')
+        final, stage, cache = self.queue.paths(item)
+        self.assertEqual(final, root / ('gameser-' + 'a' * 32))
+        self.assertEqual(stage, root / ('.gameser-part-' + 'a' * 32))
+        self.assertEqual(cache, self.queue.download_root('') / ('.gameser-download-' + 'a' * 32))
 
     async def test_direct_install_keeps_wrapper_in_place(self):
         observations = []

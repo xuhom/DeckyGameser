@@ -160,7 +160,7 @@ async function shortcutExecutable(apps: LiveObject | undefined, id: number): Pro
 }
 
 async function recoverShortcut(apps: LiveObject | undefined, executable: string): Promise<number | undefined> {
-  if (!/\/gameser-[0-9a-f]{32}\//.test(executable)) throw new Error(`Shortcut path does not identify a Gameser installation. ${RECOVERY_HELP}`);
+  if (!/\/gameser-(?:[0-9]{8}-[1-9][0-9]*|[0-9a-f]{32})\//.test(executable)) throw new Error(`Shortcut path does not identify a Gameser installation. ${RECOVERY_HELP}`);
   const inventory = shortcutInventory();
   if (!inventory) throw new Error(`Steam's full shortcut inventory is unavailable. ${RECOVERY_HELP}`);
   const matches: number[] = [];

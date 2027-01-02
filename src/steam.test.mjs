@@ -50,6 +50,15 @@ test('quotes executable paths containing spaces for Steam', async () => {
   assert.equal(await createShortcut(spaced), id);
 });
 
+test('accepts date-sequence job ids in executable paths', async () => {
+  const dated = { ...job, executable: '/home/deck/Games/gameser-20270102-3/Game.EXE' };
+  steam({ AddShortcut(...args) {
+    assert.deepEqual(args, [dated.name, dated.executable, '', '']);
+    return id;
+  } });
+  assert.equal(await createShortcut(dated), id);
+});
+
 test('recovers exact owned executable despite the default basename title', async () => {
   let unregistered = false;
   steam({ RegisterForAppDetails(appId, callback) {
