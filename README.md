@@ -1,5 +1,9 @@
 # Decky Gameser
 
+> ⚠️ **免责声明**
+>
+> 本插件仅供测试用途，请在使用前自行判断并承担相应风险。用户须自行准备合规来源的游戏文件，并自行确保其下载、安装和使用行为符合所在国家和地区的法律法规及相关平台的服务条款。作者不对因使用本插件产生的任何数据丢失、设备问题或法律纠纷承担责任。
+
 基于 [Decky 官方插件模板](https://github.com/SteamDeckHomebrew/decky-plugin-template) 的 Steam Deck 游戏安装管理器。
 
 ## ✨ 为什么选择 Decky Gameser？
