@@ -8,9 +8,10 @@ Settings-mutating tools require the request to originate from loopback.
 import json
 
 import gameser_cloudtools as cloudtools
+import gameser_update
 
 PROTOCOL_VERSION = '2025-03-26'
-SERVER_INFO = {'name': 'decky-gameser', 'title': 'Decky Gameser', 'version': '1.3.0'}
+SERVER_INFO = {'name': 'decky-gameser', 'title': 'Decky Gameser', 'version': '1.5.0'}
 
 JOB_ACTIONS = ('pause', 'resume', 'stop', 'delete', 'retry_steam')
 
@@ -68,6 +69,12 @@ TOOLS = [
     {'name': 'gameser_cloud_status', 'description': '网盘客户端安装与登录状态。',
      'inputSchema': {'type': 'object', 'properties': {
          'provider': {'type': 'string', 'enum': ['baidu', 'quark']}}, 'required': ['provider']}},
+    {'name': 'gameser_check_update', 'description': '检查插件版本更新：对比当前安装版本与 GitHub 最新 release（含更新日志）。',
+     'inputSchema': {'type': 'object', 'properties': {}, 'required': []}},
+    {'name': 'gameser_apply_update', 'description': '后台下载并安装最新版本更新包（覆盖插件文件）。完成后需重启插件生效；用 gameser_update_status 轮询进度。',
+     'inputSchema': {'type': 'object', 'properties': {}, 'required': []}},
+    {'name': 'gameser_update_status', 'description': '查询版本更新任务的进度、结果或错误。',
+     'inputSchema': {'type': 'object', 'properties': {}, 'required': []}},
 ]
 
 
@@ -191,6 +198,16 @@ class McpServer:
                 'install': cloudtools.install_status(provider),
                 'quark_login': cloudtools.quark_login_status()}
 
+    def _check_update(self):
+        return gameser_update.check(self.web.plugin_dir)
+
+    def _apply_update(self):
+        started = self.web.update.start()
+        return dict(self.web.update.status(), started=started)
+
+    def _update_status(self):
+        return self.web.update.status()
+
     _DISPATCH = {
         'gameser_status': lambda self, a, e: self._status(),
         'gameser_create_task': lambda self, a, e: self._create_task(a),
@@ -205,6 +222,9 @@ class McpServer:
         'gameser_install_cloud_tool': lambda self, a, e: self._install_cloud_tool(a),
         'gameser_cloud_login': lambda self, a, e: self._cloud_login(a),
         'gameser_cloud_status': lambda self, a, e: self._cloud_status(a),
+        'gameser_check_update': lambda self, a, e: self._check_update(),
+        'gameser_apply_update': lambda self, a, e: self._apply_update(),
+        'gameser_update_status': lambda self, a, e: self._update_status(),
     }
 
     # -- JSON-RPC --------------------------------------------------------------

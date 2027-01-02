@@ -158,3 +158,5 @@ body:has(dialog[open]) { overflow: hidden; }
 #games button { width: 100%; }
 #library .device-info { margin-top: var(--space-xl); padding-inline: 0; }
 @media (min-width: 22rem) and (max-width: 27rem) { #games { grid-template-columns: repeat(2, minmax(0,1fr)); } }
+.changelog { white-space: pre-wrap; word-break: break-word; max-block-size: 12rem; overflow: auto; margin: var(--space-xs) 0; padding: var(--space-sm); background: rgba(127, 127, 127, .12); border-radius: .375rem; font-size: var(--text-sm); }
+.update-progress { inline-size: 100%; margin: var(--space-xs) 0; }

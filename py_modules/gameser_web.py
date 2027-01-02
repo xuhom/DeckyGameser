@@ -5,8 +5,8 @@ import tempfile
 from gameser_art import artwork, MAX_IMAGE
 from gameser_mcp import McpServer
 import gameser_cloudtools as cloudtools
+import gameser_update
 import hmac
-import ipaddress
 import json
 import re
 import secrets
@@ -54,6 +54,7 @@ class Web:
         self.cover_slots = asyncio.Semaphore(3)
         self.mcp = McpServer(queue, self)
         self.plugin_dir = plugin_dir
+        self.update = gameser_update.UpdateJob(plugin_dir)
         self.config = config
         self.refresh_token()
         self.host = host
@@ -126,7 +127,12 @@ class Web:
                     return
                 try:
                     payload = None
-                    editable = ipaddress.ip_address(self.client_address[0]).is_loopback
+                    # Token authentication (enforced above) is the only gate: any device
+                    # holding a valid WebUI token may manage cloud tools and settings,
+                    # matching how game management (add/pause/stop/delete) already works
+                    # from remote clients. Previously this was loopback-only, which broke
+                    # management when the WebUI was opened via the device's LAN IP.
+                    editable = True
                     if post and self.path == '/api/settings' and not editable:
                         self.reply(403, {'error': 'Settings can only be changed from this device.'})
                         return
@@ -140,7 +146,8 @@ class Web:
                             raise ValueError('请求不是有效的 JSON。') from None
                     future = asyncio.run_coroutine_threadsafe(web.route(self.path, post, payload, editable), web.loop)
                     slow = (self.path.endswith('/cover') or self.path == '/mcp'
-                            or self.path == '/api/cloudtools/login')
+                            or self.path == '/api/cloudtools/login'
+                            or self.path == '/api/update')
                     self.reply(*future.result(timeout=55 if slow else 15))
                 except ValueError as error:
                     self.reply(400, {'error': str(error)})
@@ -178,6 +185,15 @@ class Web:
                 cloudtools.start_quark_login(self.queue.settings, payload)
                 return 200, cloudtools.quark_login_status()
             return 400, {'error': '不支持的网盘。'}
+        if path == '/api/update' and not post:
+            # GitHub API checks can be slow (especially via network proxies);
+            # run off the event loop so other requests keep being served.
+            return 200, await asyncio.to_thread(gameser_update.check, self.plugin_dir)
+        if path == '/api/update/status' and not post:
+            return 200, self.update.status()
+        if path == '/api/update' and post:
+            started = self.update.start()
+            return 200, dict(self.update.status(), started=started)
         if path == '/api/settings' and self.config is not None:
             if post:
                 if not editable:

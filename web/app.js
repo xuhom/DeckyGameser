@@ -40,6 +40,8 @@ let settingsBusy = false;
 let settingsDirty = false;
 let cloudTools = null;
 let cloudToolsBusy = false;
+let updateInfo = null;
+let updateBusy = false;
 let connectionKey = "locked";
 const publicFields = ["game_root", "rom_root", "download_root", "default_launch_options", "web_host", "web_port", "language", "share_resolver_url"];
 
@@ -152,10 +154,21 @@ function lock(text = "") {
   settingsDirty = false;
   cloudTools = null;
   cloudToolsBusy = false;
+  updateInfo = null;
+  updateBusy = false;
   setText($("baidu-tool-status"), t("notInstalled"));
   setText($("quark-tool-status"), t("notInstalled"));
   setText($("quark-login-status"), "");
   $("quark-login-urls").textContent = "";
+  setText($("current-version"), "…");
+  setText($("latest-version"), "…");
+  setText($("update-status"), "");
+  $("update-changelog").hidden = true;
+  $("update-changelog").textContent = "";
+  $("update-progress").hidden = true;
+  $("apply-update").hidden = true;
+  $("check-update").disabled = false;
+  message("update-message", "");
   $("settings-form").reset();
   syncSettings();
   $("jobs").replaceChildren();
@@ -195,6 +208,7 @@ async function connect(key) {
     $("new-job").focus({ preventScroll: true });
     void loadSettings(current);
     void loadCloudTools(current);
+    void loadUpdate(current);
     schedulePoll();
   } catch (error) {
     if (current !== session) return;
@@ -223,7 +237,7 @@ function syncSettings() {
     if (field === "language") control.disabled = !settings?.editable;
     else control.readOnly = !settings?.editable;
   }
-  for (const id of ["directory-settings", "web-settings", "cloud-settings", "cloudtools-settings", "art-settings"]) $(id).hidden = !settings;
+  for (const id of ["directory-settings", "web-settings", "cloud-settings", "cloudtools-settings", "update-settings", "art-settings"]) $(id).hidden = !settings;
   for (const id of ["resolver-token-edit", "archive-secrets-edit", "save-settings"]) $(id).hidden = !settings?.editable;
   for (const id of ["grid-key", "resolver-token", "archive-passwords"]) $(id).disabled = false;
   const root = settings?.game_root || "";
@@ -256,6 +270,11 @@ function applySettings(data, forceLanguage = false) {
   if (forceLanguage || !languageOverride) language = locale(data.language || navigator.language);
   syncSettings();
   applyLanguage();
+  // Settings and cloud-tool status load concurrently after connect(); re-render the
+  // cloud tools here so the install/login buttons reflect settings.editable no matter
+  // which request finishes first (otherwise they can stay disabled when cloud status
+  // arrives before settings).
+  renderCloudTools();
 }
 
 async function loadSettings(current) {
@@ -339,7 +358,11 @@ function toolStateKey(tool, install) {
   if (install?.state === "running") return "toolInstalling";
   if (install?.state === "error") return "toolInstallFailed";
   if (!tool?.installed) return "notInstalled";
-  return tool.login?.state === "signed_in" ? "signedIn" : "notSignedIn";
+  // BaiduPCS-Go reports a configured, usable account as "profile_detected" (the `who`
+  // command returned a real uid). That is a signed-in account for practical purposes,
+  // so treat it as signed in instead of misleading "not signed in".
+  const state = tool.login?.state;
+  return state === "signed_in" || state === "profile_detected" ? "signedIn" : "notSignedIn";
 }
 
 function renderCloudTools() {
@@ -377,6 +400,102 @@ async function pollCloudTools(current, predicate, attempts = 90) {
   }
 }
 
+async function loadUpdate(current = session) {
+  try {
+    const result = await api("/api/update");
+    if (current !== session) return;
+    updateInfo = result;
+    message("update-message", "");
+  } catch (error) {
+    if (current !== session || authFailure(error)) return;
+    updateInfo = null;
+    message("update-message", error.message || t("updateCheckFailed"));
+  }
+  renderUpdate();
+  // Resume progress display if an update job is already running (e.g. page reload).
+  try {
+    const status = await api("/api/update/status");
+    if (current === session && status?.running) {
+      updateBusy = true;
+      renderUpdate();
+      void pollUpdate(current);
+    }
+  } catch {
+    // Status endpoint unavailable: nothing to resume.
+  }
+}
+
+function renderUpdate() {
+  const info = updateInfo;
+  setText($("current-version"), info?.current || "…");
+  setText($("latest-version"), info?.latest || "…");
+  setText($("update-status"), updateBusy ? t("updateRunning")
+    : info ? (info.update_available ? t("updateAvailable", { version: info.latest }) : t("updateUpToDate"))
+      : "");
+  const changelog = $("update-changelog");
+  changelog.hidden = !info?.changelog;
+  changelog.textContent = info?.changelog || "";
+  $("check-update").disabled = updateBusy;
+  $("apply-update").hidden = !info?.update_available || updateBusy;
+}
+
+async function checkUpdate() {
+  if (!token || updateBusy) return;
+  setText($("update-status"), t("updateChecking"));
+  message("update-message", "");
+  await loadUpdate(session);
+}
+
+async function applyUpdate() {
+  if (!token || updateBusy || !updateInfo?.update_available) return;
+  updateBusy = true;
+  message("update-message", t("updateStarting"));
+  renderUpdate();
+  $("update-progress").hidden = false;
+  $("update-progress").value = 0;
+  try {
+    await api("/api/update", { method: "POST", body: {} });
+    await pollUpdate(session);
+  } catch (error) {
+    if (!authFailure(error)) message("update-message", error.message || t("updateFailed"));
+    updateBusy = false;
+    renderUpdate();
+  }
+}
+
+async function pollUpdate(current, attempts = 300) {
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    let status;
+    try {
+      status = await api("/api/update/status");
+    } catch (error) {
+      if (current !== session || authFailure(error)) return;
+      message("update-message", error.message || t("updateFailed"));
+      break;
+    }
+    if (current !== session) return;
+    const progress = $("update-progress");
+    progress.hidden = false;
+    progress.value = status.progress || 0;
+    setText($("update-status"), status.detail
+      || t(status.phase === "installing" ? "updateInstalling" : "updateDownloading"));
+    if (status.phase === "done") {
+      message("update-message", `${t("updateDone", { version: status.result?.version || "" })} ${t("updateRestartHint")}`, "success");
+      updateInfo = null;
+      break;
+    }
+    if (status.phase === "failed") {
+      message("update-message", status.error || t("updateFailed"));
+      break;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+  }
+  if (current === session) {
+    updateBusy = false;
+    renderUpdate();
+  }
+}
+
 async function installCloudTool(provider) {
   if (!token || cloudToolsBusy || !settings?.editable) return;
   cloudToolsBusy = true;
@@ -401,6 +520,8 @@ async function installCloudTool(provider) {
 
 $("install-baidu").addEventListener("click", () => void installCloudTool("baidu"));
 $("install-quark").addEventListener("click", () => void installCloudTool("quark"));
+$("check-update").addEventListener("click", () => void checkUpdate());
+$("apply-update").addEventListener("click", () => void applyUpdate());
 
 $("login-baidu").addEventListener("click", async () => {
   const bduss = $("baidu-bduss").value.trim();

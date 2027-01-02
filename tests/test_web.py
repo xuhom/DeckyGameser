@@ -4,7 +4,9 @@ import tempfile
 import unittest
 from http.client import HTTPConnection
 from pathlib import Path
+from unittest import mock
 
+import gameser_update
 from gameser_web import Web
 from gameser_settings import Settings
 
@@ -182,3 +184,45 @@ class WebTest(unittest.IsolatedAsyncioTestCase):
         status, raw = await self.request('/mcp', 'POST', auth,
                                          json.dumps({'jsonrpc': '2.0', 'method': 'notifications/initialized'}))
         self.assertEqual((status, raw), (202, b''))
+
+    async def test_update_routes_and_mcp_tools(self):
+        auth = {'Authorization': f'Bearer {self.web.token}', 'Content-Type': 'application/json'}
+        status, body = await self.request('/api/update/status', headers=auth)
+        self.assertEqual((status, json.loads(body)['running']), (200, False))
+        fake = {'current': '1.5.0', 'latest': '9.9.9', 'update_available': True,
+                'changelog': '', 'url': '', 'published_at': None, 'asset': None}
+        with mock.patch.object(gameser_update, 'check', return_value=fake):
+            status, body = await self.request('/api/update', headers=auth)
+        self.assertEqual((status, json.loads(body)['latest']), (200, '9.9.9'))
+
+        class StubUpdate:
+            def __init__(self):
+                self.state = {'running': False, 'phase': 'idle', 'progress': 0,
+                              'detail': '', 'result': None, 'error': None}
+
+            def status(self):
+                return dict(self.state)
+
+            def start(self):
+                if self.state['running']:
+                    return False
+                self.state.update(running=True, phase='checking')
+                return True
+
+        self.web.update = StubUpdate()
+        status, body = await self.request('/api/update', 'POST', auth, json.dumps({}))
+        self.assertEqual((status, json.loads(body)['started']), (200, True))
+        status, body = await self.request('/api/update', 'POST', auth, json.dumps({}))
+        self.assertEqual(json.loads(body)['started'], False)
+
+        async def call(payload):
+            status, raw = await self.request('/mcp', 'POST', auth, json.dumps(payload))
+            return json.loads(raw)
+
+        tools = await call({'jsonrpc': '2.0', 'id': 1, 'method': 'tools/list'})
+        names = {tool['name'] for tool in tools['result']['tools']}
+        for name in ('gameser_check_update', 'gameser_apply_update', 'gameser_update_status'):
+            self.assertIn(name, names)
+        result = await call({'jsonrpc': '2.0', 'id': 2, 'method': 'tools/call',
+                             'params': {'name': 'gameser_update_status', 'arguments': {}}})
+        self.assertIn('running', result['result']['content'][0]['text'])

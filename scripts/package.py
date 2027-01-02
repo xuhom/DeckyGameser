@@ -10,7 +10,8 @@ files = ('dist/index.js', 'main.py', 'package.json', 'plugin.json', 'LICENSE', '
          'py_modules/gameser_rom.py', 'py_modules/gameser_shares.py', 'py_modules/gameser_cloud.py',
          'py_modules/gameser_baidu.py', 'py_modules/gameser_quark.py',
          'py_modules/gameser_layout.py', 'py_modules/gameser_login.py',
-         'py_modules/gameser_cloudtools.py', 'py_modules/gameser_mcp.py')
+         'py_modules/gameser_cloudtools.py', 'py_modules/gameser_mcp.py',
+         'py_modules/gameser_update.py')
 for name in files:
     if not (root / name).is_file():
         raise SystemExit(f'Missing package input: {name}')

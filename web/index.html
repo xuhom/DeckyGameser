@@ -113,6 +113,19 @@
             </div>
             <p class="hint"><span data-i18n="mcpLabel"></span>: <code id="mcp-endpoint"></code></p>
           </fieldset>
+          <fieldset id="update-settings" class="settings-group" hidden>
+            <legend data-i18n="updateSettings">版本更新</legend>
+            <p class="hint"><span data-i18n="currentVersion"></span>: <strong id="current-version">…</strong>
+              　<span data-i18n="latestVersion"></span>: <strong id="latest-version">…</strong></p>
+            <p id="update-status" class="hint" role="status"></p>
+            <pre id="update-changelog" class="changelog" hidden></pre>
+            <progress id="update-progress" class="update-progress" max="100" value="0" hidden></progress>
+            <div class="form-end">
+              <button id="check-update" class="quiet" type="button" data-i18n="checkUpdate">检查更新</button>
+              <button id="apply-update" class="primary" type="button" hidden data-i18n="applyUpdate">立即更新</button>
+            </div>
+            <p id="update-message" class="message" role="status"></p>
+          </fieldset>
           <fieldset id="art-settings" class="settings-group" hidden>
             <legend data-i18n="secretsSettings">封面与解压</legend>
             <p class="hint"><span data-i18n="steamgriddb_api_key"></span>: <span id="grid-key-status"></span></p>
