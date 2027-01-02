@@ -91,9 +91,9 @@ const copy = {
   warning: ["注意：", "注意：", "Warning: "], executable: ["启动程序：", "啟動程式：", "Executable: "], romPath: ["ROM 文件：", "ROM 檔案：", "ROM file: "], appId: ["Steam App ID：", "Steam App ID：", "Steam App ID: "],
   queued: ["排队中", "排隊中", "Queued"], downloading: ["下载中", "下載中", "Downloading"], extracting: ["解压中", "解壓縮中", "Extracting"],
   pausing: ["正在暂停", "正在暫停", "Pausing"], paused: ["已暂停", "已暫停", "Paused"], stopping: ["正在停止", "正在停止", "Stopping"], stopped: ["已停止", "已停止", "Stopped"],
-  failed: ["失败", "失敗", "Failed"], awaiting_steam: ["等待 Steam", "等待 Steam", "Waiting for Steam"], configuring: ["正在配置 Steam", "正在設定 Steam", "Configuring Steam"], installed: ["已安装", "已安裝", "Installed"], deleting: ["正在删除", "正在刪除", "Deleting"],
+  failed: ["失败", "失敗", "Failed"], awaiting_entry: ["等待选择启动程序", "等待選擇啟動程式", "Waiting for executable selection"], awaiting_steam: ["等待 Steam", "等待 Steam", "Waiting for Steam"], configuring: ["正在配置 Steam", "正在設定 Steam", "Configuring Steam"], installed: ["已安装", "已安裝", "Installed"], deleting: ["正在删除", "正在刪除", "Deleting"],
   deletingBlocked: ["等待 Steam 后删除", "等待 Steam 後刪除", "Waiting for Steam to delete"], unknown: ["未知状态", "未知狀態", "Unknown status"],
-  pause: ["暂停", "暫停", "Pause"], resume: ["继续", "繼續", "Resume"], stop: ["停止", "停止", "Stop"], retry: ["重试", "重試", "Retry"], delete: ["删除", "刪除", "Delete"], retry_steam: ["重试 Steam 配置", "重試 Steam 設定", "Retry Steam setup"], retryDelete: ["重试删除", "重試刪除", "Retry deletion"], refresh_artwork: ["重新获取素材", "重新取得素材", "Refresh artwork"],
+  pause: ["暂停", "暫停", "Pause"], resume: ["继续", "繼續", "Resume"], stop: ["停止", "停止", "Stop"], retry: ["重试", "重試", "Retry"], delete: ["删除", "刪除", "Delete"], retry_steam: ["重试 Steam 配置", "重試 Steam 設定", "Retry Steam setup"], select_entry: ["选择启动程序", "選擇啟動程式", "Select executable"], retryDelete: ["重试删除", "重試刪除", "Retry deletion"], refresh_artwork: ["重新获取素材", "重新取得素材", "Refresh artwork"],
   actionBusy: ["正在处理…", "正在處理…", "Working…"], actionSent: ["请求已提交。", "要求已提交。", "Request submitted."],
   deleteHeading: ["删除安装任务？", "刪除安裝工作？", "Delete this installation?"],
   deleteNamed: ["删除 {name}？", "刪除 {name}？", "Delete {name}?"],
@@ -163,6 +163,10 @@ const copy = {
   webInactive: ["本机管理服务未启动。", "本機管理服務未啟動。", "The local management service is not running."],
   webAddress: ["在 Steam Deck 浏览器打开：{address}", "在 Steam Deck 瀏覽器開啟：{address}", "Open in the Steam Deck browser: {address}"],
   steamFailure: ["Steam 操作失败，请重试。", "Steam 操作失敗，請重試。", "The Steam operation failed. Try again."],
+  selectExecutable: ["选择启动程序", "選擇啟動程式", "Select executable"],
+  executableHint: ["游戏内容已解压完成，但发现多个可执行文件。请选择正确的启动程序：", "遊戲內容已解壓縮完成，但發現多個可執行檔案。請選擇正確的啟動程式：", "Game content extracted, but multiple executables found. Please select the correct executable:"],
+  continueInstall: ["继续安装", "繼續安裝", "Continue installation"],
+  selectOneExecutable: ["请先选择一个启动程序。", "請先選擇一個啟動程式。", "Select an executable first."],
 };
 
 export function translate(language, key, values = {}) {

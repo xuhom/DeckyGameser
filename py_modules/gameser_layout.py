@@ -1,5 +1,6 @@
 """Validate and arrange extracted game files inside the queue-owned directory."""
 
+import json
 import os
 import re
 import stat
@@ -150,7 +151,33 @@ def prepare_install(stage: Path, extracted: Path, title: str, override='', check
     if entry is None or ambiguous:
         if not found_candidates and not manual:
             raise ValueError(_NO_EXECUTABLE_ERROR)
-        raise ValueError(_ENTRY_ERROR)
+        # Collect all executable candidates for user selection
+        candidates = []
+        directories = [extracted]
+        while directories:
+            for path in directories.pop().iterdir():
+                check()
+                info = path.lstat()
+                mode = info.st_mode
+                if stat.S_ISDIR(mode):
+                    directories.append(path)
+                elif stat.S_ISREG(mode) and info.st_nlink == 1:
+                    rank = _rank(path, path.relative_to(extracted), anchors, mode)
+                    if rank is not None:
+                        relative_path = path.relative_to(extracted)
+                        candidates.append(str(relative_path))
+        
+        if not candidates:
+            raise ValueError(_NO_EXECUTABLE_ERROR)
+        
+        # Return error with candidate list for UI to display
+        error_data = {
+            'error': 'multiple_executables',
+            'candidates': sorted(candidates)[:50],  # Limit to 50 to avoid huge lists
+            'message': _ENTRY_ERROR
+        }
+        raise ValueError(json.dumps(error_data, ensure_ascii=False))
+    
     if entry.suffix.lower() != '.exe':
         entry.chmod((entry.stat().st_mode & 0o777) | 0o100)
 

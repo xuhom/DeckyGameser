@@ -240,5 +240,19 @@
       </div>
     </form>
   </dialog>
+
+  <dialog id="executable-dialog" aria-labelledby="executable-heading">
+    <div class="panel-head queue-head">
+      <h2 id="executable-heading" data-i18n="selectExecutable">选择启动程序</h2>
+    </div>
+    <div class="fields">
+      <p class="hint" data-i18n="executableHint">游戏内容已解压完成，但发现多个可执行文件。请选择正确的启动程序：</p>
+      <div id="executable-list" class="executable-list"></div>
+      <div class="form-end">
+        <button id="confirm-executable" class="primary" type="button" data-i18n="continueInstall">继续安装</button>
+        <button id="cancel-executable" class="quiet" type="button" data-i18n="cancel">取消</button>
+      </div>
+    </div>
+  </dialog>
 </body>
 </html>

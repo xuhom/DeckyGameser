@@ -57,6 +57,7 @@ function actions(job: Job): [string, string][] {
   if (['queued', 'downloading', 'extracting'].includes(status)) return [['pause', 'pause'], ['stop', 'stop']];
   if (status === 'paused') return [['resume', 'resume'], ['stop', 'stop']];
   if (status === 'failed') return [['resume', 'retry'], ['stop', 'stop'], ['delete', 'delete']];
+  if (status === 'awaiting_entry') return [['stop', 'stop'], ['delete', 'delete']];
   if (status === 'awaiting_steam' && job.steam_blocked && job.kind !== 'rom') return [['retry_steam', 'retry_steam'], ['delete', 'delete']];
   if (['installed', 'stopped', 'awaiting_steam'].includes(status)) return [['delete', 'delete']];
   if (status === 'deleting' && job.steam_blocked && job.kind !== 'rom') return [['delete', 'retryDelete']];

@@ -123,6 +123,12 @@ dialog { width: min(calc(100% - 2 * var(--space-lg)), 28rem); max-width: none; b
 dialog::backdrop { background: var(--color-scrim); }
 dialog p { color: var(--color-secondary); margin-block: var(--space-md) var(--space-xl); }
 .dialog-actions { justify-content: end; }
+#executable-dialog { width: min(calc(100% - 2 * var(--space-lg)), 34rem); }
+.executable-list { display: grid; gap: var(--space-xs); max-height: 40dvh; overflow-y: auto; margin-block: var(--space-md); }
+.executable-list .radio-label { display: flex; align-items: center; gap: var(--space-sm); padding: var(--space-sm); border: var(--rule-control); border-radius: var(--radius-control); cursor: pointer; }
+.executable-list .radio-label:hover { background: var(--color-hover); }
+.executable-list input[type="radio"] { flex-shrink: 0; }
+.executable-list span { word-break: break-all; font-size: var(--text-sm); }
 @media (min-width: 48rem) {
   .wrap { inline-size: min(calc(100% - 2 * var(--space-xl)), var(--layout-max)); }
   .workspace { grid-template-columns: minmax(0, 1fr); }

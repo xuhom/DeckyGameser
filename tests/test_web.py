@@ -29,6 +29,13 @@ class FixtureQueue:
             return None
         return job
 
+    def select_entry(self, ident, entry):
+        if not isinstance(entry, str) or not entry:
+            raise ValueError('请选择一个有效的启动程序。')
+        job = next(job for job in self.jobs if job['id'] == ident)
+        job.update(status='queued', entrypoint=entry)
+        return job
+
 
 class WebTest(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
@@ -69,6 +76,17 @@ class WebTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.request(f'{path}/delete', 'POST', auth))[0], 200)
         status, body = await self.request('/api/jobs', headers=auth)
         self.assertEqual((status, json.loads(body)), (200, []))
+
+    async def test_select_entry_route(self):
+        auth = {'Authorization': f'Bearer {self.web.token}', 'Content-Type': 'application/json'}
+        status, body = await self.request('/api/jobs', 'POST', auth, json.dumps({'name': 'Demo game'}))
+        self.assertEqual(status, 201)
+        path = '/api/jobs/' + json.loads(body)['id']
+        status, body = await self.request(f'{path}/select_entry', 'POST', auth,
+                                          json.dumps({'entry': 'Release/Beta.exe'}))
+        self.assertEqual((status, json.loads(body)['status']), (200, 'queued'))
+        status, _ = await self.request(f'{path}/select_entry', 'POST', auth, json.dumps({}))
+        self.assertEqual(status, 400)
 
     async def test_settings_auth_and_write_only_credentials(self):
         auth = {'Authorization': f'Bearer {self.web.token}', 'Content-Type': 'application/json'}

@@ -187,6 +187,10 @@ class Web:
         if post and match:
             result = self.queue.action(*match.groups())
             return 200, result if result is not None else {}
+        select_entry = re.fullmatch(r'/api/jobs/([a-f0-9]{32})/select_entry', path)
+        if post and select_entry:
+            entry = payload.get('entry') if isinstance(payload, dict) else None
+            return 200, self.queue.select_entry(select_entry[1], entry)
         return 404, {'error': '操作不存在。'}
 
     async def close(self):

@@ -89,8 +89,12 @@ class LayoutTest(unittest.TestCase):
     def test_equally_likely_programs_require_explicit_archive_path(self):
         self.file('Release/Alpha.exe')
         self.file('Release/Beta.exe')
-        with self.assertRaises(ValueError):
+        with self.assertRaises(ValueError) as context:
             prepare_install(self.stage, self.extracted, 'My Game')
+        import json
+        payload = json.loads(str(context.exception))
+        self.assertEqual(payload['error'], 'multiple_executables')
+        self.assertEqual(payload['candidates'], ['Release/Alpha.exe', 'Release/Beta.exe'])
         entry = prepare_install(self.stage, self.extracted, 'My Game', 'Release/Beta.exe')
         self.assertEqual(entry, Path('Release/Beta.exe'))
 
@@ -156,3 +160,52 @@ class QueueLayoutTest(unittest.IsolatedAsyncioTestCase):
             reloaded.action(job['id'], 'delete')
             self.assertFalse(owner.exists())
             self.assertTrue((other / 'keep.txt').exists())
+
+    async def test_ambiguous_executables_wait_for_selection_then_continue(self):
+        with tempfile.TemporaryDirectory() as temp:
+            home = Path(temp).resolve()
+
+            def extract(job, stage, progress, check, settings):
+                (stage / 'Release').mkdir()
+                (stage / 'Release/Alpha.exe').write_bytes(b'MZ')
+                (stage / 'Release/Beta.exe').write_bytes(b'MZ')
+
+            queue = Queue(home / 'state', home, 'deck', {}, extract)
+            job = queue.add({'name': 'My Game', 'links': ['https://example.com/game.zip']})
+            await queue.tasks[job['id']]
+            item = queue.resolve(job['id'])
+            self.assertEqual(item['status'], 'awaiting_entry')
+            self.assertEqual(item['executable_candidates'], ['Release/Alpha.exe', 'Release/Beta.exe'])
+            owner, _, _ = queue.paths(item)
+            # The extracted content must survive so the user can choose a launcher.
+            self.assertTrue((owner / 'Release' / 'Alpha.exe').exists())
+            self.assertTrue((owner / 'Release' / 'Beta.exe').exists())
+            # Reject a candidate that is not one of the extracted files.
+            with self.assertRaises(ValueError):
+                queue.select_entry(job['id'], 'Release/Missing.exe')
+            result = queue.select_entry(job['id'], 'Release/Beta.exe')
+            self.assertEqual(result['status'], 'queued')
+            await queue.tasks[job['id']]
+            item = queue.resolve(job['id'])
+            self.assertEqual(item['status'], 'awaiting_steam')
+            self.assertEqual(item['executable'], str(owner / 'Release/Beta.exe'))
+            self.assertNotIn('executable_candidates', item)
+            queue.action(job['id'], 'delete')
+            self.assertFalse(owner.exists())
+
+    async def test_awaiting_entry_stops_and_cleans_up(self):
+        with tempfile.TemporaryDirectory() as temp:
+            home = Path(temp).resolve()
+
+            def extract(job, stage, progress, check, settings):
+                (stage / 'Release').mkdir()
+                (stage / 'Release/Alpha.exe').write_bytes(b'MZ')
+                (stage / 'Release/Beta.exe').write_bytes(b'MZ')
+
+            queue = Queue(home / 'state', home, 'deck', {}, extract)
+            job = queue.add({'name': 'My Game', 'links': ['https://example.com/game.zip']})
+            await queue.tasks[job['id']]
+            owner, _, _ = queue.paths(queue.resolve(job['id']))
+            queue.action(job['id'], 'stop')
+            self.assertFalse(owner.exists())
+            self.assertEqual(queue.resolve(job['id'])['status'], 'stopped')

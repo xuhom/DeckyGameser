@@ -13,7 +13,7 @@ from gameser_layout import check_entry, prepare_install
 from gameser_shares import share_provider
 
 PUBLIC = ('id', 'name', 'provider', 'kind', 'status', 'progress', 'detail', 'warning', 'executable', 'steam_blocked',
-          'steam_app_id', 'genre', 'input_mode', 'proton')
+          'steam_app_id', 'genre', 'input_mode', 'proton', 'executable_candidates')
 PRIVATE_SOURCE = ('url', 'password', 'volumes', 'share_url', 'access_code')
 
 
@@ -334,21 +334,59 @@ class Queue:
                 except (OSError, ValueError):
                     item['warning'] = '下载缓存未能清理；删除游戏时会重试。'
         except Exception as error:
-            status, detail = details.get(item['status'], ('failed', str(error) if isinstance(error, ValueError)
-                                        else '安装失败：请检查来源、压缩包格式、可用空间和目录权限。'))
-            item.update(status=status, detail=detail)
-            if paths and status in ('paused', 'stopped', 'failed'):
-                try:
-                    await asyncio.to_thread(self.discard_partial, item, paths[0], paths[1])
-                    if status == 'stopped':
-                        await asyncio.to_thread(self.cleanup_downloads, item, paths[0], paths[2])
-                except (OSError, ValueError):
-                    item['warning'] = '未能清理临时文件；删除任务时会重试。'
-            if status == 'stopped':
-                for key in PRIVATE_SOURCE:
-                    item.pop(key, None)
+            selection = self.entry_selection(error)
+            if selection is not None and item['status'] in ('queued', 'downloading', 'extracting'):
+                # Keep the extracted files so the user can choose the real launcher,
+                # then continue straight to Steam registration.
+                item.update(status='awaiting_entry', progress=100, executable_candidates=selection,
+                            detail='游戏内容已解压，但发现多个可执行文件。请选择启动程序后继续安装。')
+            else:
+                status, detail = details.get(item['status'], ('failed', str(error) if isinstance(error, ValueError)
+                                            else '安装失败：请检查来源、压缩包格式、可用空间和目录权限。'))
+                item.update(status=status, detail=detail)
+                if paths and status in ('paused', 'stopped', 'failed'):
+                    try:
+                        await asyncio.to_thread(self.discard_partial, item, paths[0], paths[1])
+                        if status == 'stopped':
+                            await asyncio.to_thread(self.cleanup_downloads, item, paths[0], paths[2])
+                    except (OSError, ValueError):
+                        item['warning'] = '未能清理临时文件；删除任务时会重试。'
+                if status == 'stopped':
+                    for key in PRIVATE_SOURCE:
+                        item.pop(key, None)
         finally:
             self.save()
+
+    @staticmethod
+    def entry_selection(error):
+        """Decode the prepare_install multiple-executables signal, else None."""
+        message = str(error) if isinstance(error, ValueError) else ''
+        if not message.startswith('{'):
+            return None
+        try:
+            data = json.loads(message)
+        except json.JSONDecodeError:
+            return None
+        if not isinstance(data, dict) or data.get('error') != 'multiple_executables':
+            return None
+        candidates = data.get('candidates')
+        return [c for c in candidates if isinstance(c, str)][:50] if isinstance(candidates, list) else None
+
+    def select_entry(self, ident, entry):
+        """Persist a user-chosen launcher and resume straight to Steam registration."""
+        item = self.resolve(ident)
+        if item['status'] != 'awaiting_entry' or ident in self.tasks:
+            raise ValueError('当前任务状态不支持此操作。')
+        final, _, _ = self.paths(item)
+        if not isinstance(entry, str) or not 0 < len(entry) <= 512:
+            raise ValueError('请选择一个有效的启动程序。')
+        check_entry(final, relative(entry))
+        item.update(entrypoint=relative(entry), pending_entry=relative(entry), status='queued',
+                    detail='等待继续安装', progress=0, warning='')
+        item.pop('executable_candidates', None)
+        self.save()
+        self.start(item)
+        return self.public(item)
 
     @staticmethod
     def progress(item, percent, detail):
@@ -383,7 +421,18 @@ class Queue:
             item.update(status='stopped', detail='已停止。')
             for key in PRIVATE_SOURCE:
                 item.pop(key, None)
-        elif action == 'delete' and status in ('stopped', 'failed', 'awaiting_steam', 'installed', 'deleting') and ident not in self.tasks:
+        elif action == 'stop' and status == 'awaiting_entry' and ident not in self.tasks:
+            final, stage, downloads = self.paths(item)
+            self.discard_partial(item, final, stage)
+            try:
+                self.cleanup_downloads(item, final, downloads)
+            except (OSError, ValueError):
+                item['warning'] = '未能清理临时文件；删除任务时会重试。'
+            item.update(status='stopped', detail='已停止。')
+            item.pop('executable_candidates', None)
+            for key in PRIVATE_SOURCE:
+                item.pop(key, None)
+        elif action == 'delete' and status in ('stopped', 'failed', 'awaiting_steam', 'awaiting_entry', 'installed', 'deleting') and ident not in self.tasks:
             if item['steam_app_id']:
                 item.update(status='deleting', detail='等待 Steam 移除快捷方式', steam_blocked=False)
             elif item.get('creation_pending'):

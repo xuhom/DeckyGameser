@@ -15,6 +15,7 @@ const statuses = new Map(Object.entries({
   stopping: [],
   stopped: ["delete"],
   failed: ["resume", "stop", "delete"],
+  awaiting_entry: ["select_entry", "stop", "delete"],
   awaiting_steam: ["retry_steam", "delete"],
   configuring: [],
   installed: ["refresh_artwork", "delete"],
@@ -472,6 +473,13 @@ function renderJobs(jobs, received = true) {
     optionalText(info.warning, job.warning, t("warning"));
     optionalText(info.executable, job.kind === "rom" ? job.rom_path || job.executable : job.executable, t(job.kind === "rom" ? "romPath" : "executable"));
     optionalText(info.appId, job.kind !== "rom" && job.steam_app_id, t("appId"));
+    
+    // Job waits for a launcher choice: open the selection dialog once per job.
+    if (job.status === 'awaiting_entry' && Array.isArray(job.executable_candidates) && job.executable_candidates.length > 0
+        && executableDialogJobId !== id && !$('executable-dialog').open) {
+      showExecutableDialog(id, job);
+    }
+    
     const next = $(list).children[counts[list]++] || null;
     if (info.row !== next) $(list).insertBefore(info.row, next);
     updateControls(id, info, name, available);
@@ -515,6 +523,8 @@ function updateControls(id, info, name, available) {
           describeDeletion(info.job);
           $("delete-dialog").returnValue = "cancel";
           $("delete-dialog").showModal();
+        } else if (action === "select_entry") {
+          showExecutableDialog(id, info.job);
         } else void perform(id, action);
       });
       return button;
@@ -749,6 +759,61 @@ $('clear-qrcode').addEventListener('click', () => {
   $('qrcode-preview').hidden = true;
   sourceError('');
 });
+
+// Executable selection dialog
+let executableDialogJobId = null;
+
+function showExecutableDialog(jobId, job) {
+  executableDialogJobId = jobId;
+  const list = $('executable-list');
+  list.innerHTML = '';
+  
+  for (const candidate of job.executable_candidates) {
+    const label = document.createElement('label');
+    label.className = 'radio-label';
+    
+    const radio = document.createElement('input');
+    radio.type = 'radio';
+    radio.name = 'executable-choice';
+    radio.value = candidate;
+    radio.required = true;
+    
+    const span = document.createElement('span');
+    span.textContent = candidate;
+    
+    label.appendChild(radio);
+    label.appendChild(span);
+    list.appendChild(label);
+  }
+  
+  $('executable-dialog').showModal();
+}
+
+$('confirm-executable').addEventListener('click', async () => {
+  const selected = document.querySelector('input[name="executable-choice"]:checked');
+  if (!selected) {
+    alert(t('selectOneExecutable'));
+    return;
+  }
+  
+  const current = session;
+  try {
+    await api(`/api/jobs/${encodeURIComponent(executableDialogJobId)}/select_entry`, {
+      method: 'POST', body: { entry: selected.value },
+    });
+    
+    $('executable-dialog').close();
+    executableDialogJobId = null;
+    if (current === session) await refreshJobs(true);
+  } catch (error) {
+    if (current === session && !authFailure(error)) alert(error.message);
+  }
+});
+
+$('cancel-executable').addEventListener('click', () => {
+  $('executable-dialog').close();
+});
+
 $("delete-dialog").addEventListener("close", (event) => {
   const id = deleteTarget;
   deleteTarget = null;
