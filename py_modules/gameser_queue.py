@@ -9,11 +9,11 @@ from datetime import datetime
 from pathlib import Path, PurePosixPath
 from urllib.parse import unquote, urlsplit
 
-from gameser_layout import check_entry, prepare_install
+from gameser_layout import align_update_source, check_entry, merge_update, prepare_install
 from gameser_shares import share_provider
 
 PUBLIC = ('id', 'name', 'provider', 'kind', 'status', 'progress', 'detail', 'warning', 'executable', 'steam_blocked',
-          'steam_app_id', 'genre', 'input_mode', 'proton', 'executable_candidates', 'mode', 'target')
+          'steam_app_id', 'genre', 'input_mode', 'proton', 'executable_candidates', 'mode', 'target', 'match_threshold')
 PRIVATE_SOURCE = ('url', 'password', 'volumes', 'share_url', 'access_code')
 
 # Job ids: new tasks use a per-day sequence "yyyyMMdd-n" (easy to find folders by date);
@@ -245,19 +245,26 @@ class Queue:
             raise ValueError('Unsupported job kind.')
         root = self.root(text(data, 'game_root'), kind)
         target = None
+        match_threshold = 0.8
         if job_mode == 'update':
             if kind != 'game':
                 raise ValueError('更新仅支持 PC 游戏。')
             target = self.update_target(text(data, 'target', limit=4096))
             if not name:
                 name = target.name
+            threshold = data.get('match_threshold', 0.8)
+            if isinstance(threshold, bool) or not isinstance(threshold, (int, float)) \
+                    or not 0.5 <= threshold <= 0.95:
+                raise ValueError('匹配度阈值必须在 0.5 到 0.95 之间。')
+            match_threshold = float(threshold)
         password = data.get('archive_password', '')
         if not isinstance(password, str) or len(password) > 512 or '\x00' in password:
             raise ValueError('压缩包密码无效。')
         if job_mode == 'update':
             item = dict(id=self.next_id(root), name=name, provider=provider, root=str(root), status='queued',
                         kind=kind, mode='update', target=str(target), legacy_download=False, direct_install=True,
-                        progress=0, detail='等待更新', warning='', password=password)
+                        progress=0, detail='等待更新', warning='', password=password,
+                        match_threshold=match_threshold)
         else:
             entrypoint = text(data, 'entrypoint')
             if entrypoint:
@@ -334,7 +341,13 @@ class Queue:
 
     def discard_partial(self, item, final, stage):
         if item.get('mode') == 'update':
-            return  # A merge update never rolls back or deletes the user's game directory.
+            # Staging lives inside the download cache and belongs to this task;
+            # the user's game directory is never rolled back or deleted.
+            try:
+                self.discard(stage)
+            except (OSError, ValueError):
+                pass
+            return
         if not item.get('direct_install'):
             # Only pre-upgrade tasks ever used the sibling staging path.
             self.discard(stage)
@@ -365,7 +378,7 @@ class Queue:
                 final, stage, downloads = paths = self.paths(item)
                 final.parent.mkdir(parents=True, exist_ok=True)
                 if update:
-                    await self.run_update(item, final, downloads, check)
+                    await self.run_update(item, final, stage, downloads, check)
                 else:
                     rom = item.get('kind') == 'rom'
                     if final.exists() and item.get('pending_entry'):
@@ -541,12 +554,15 @@ class Queue:
         self.save()
         return self.public(item)
 
-    async def run_update(self, item, target, downloads, check):
-        """Merge-extract downloads into an existing game directory.
+    async def run_update(self, item, target, stage, downloads, check):
+        """Merge downloads into an existing game directory, safely.
 
-        Unlike a fresh install this never removes or rolls back the target: it
-        validates the directory, extracts over it, and stops there — no entry
-        selection, no Steam registration, no artwork, no compatibility tool.
+        Extraction lands in a private staging directory first; the archive's
+        structure is aligned and its match rate against the existing game
+        directory verified (>= 80%) before anything is written to the target.
+        Then files are merged over the target — never removed or rolled back,
+        and no entry selection, Steam registration, artwork or compatibility
+        tool is touched.
         """
         current = self.output_identity(target)  # must be a real user-owned directory
         if item.get('output_identity') and current != item['output_identity']:
@@ -555,12 +571,22 @@ class Queue:
         item.update(status='downloading', detail='准备更新', progress=0)
         self.save()
         self.prepare_cache(downloads)
+        self.prepare_cache(stage)
         item.setdefault('download_root', str(downloads.parent))
         loop = asyncio.get_running_loop()
         def progress(percent, detail):
             loop.call_soon_threadsafe(self.progress, item, percent, detail)
-        await asyncio.to_thread(self.extractor, dict(item), target, progress, check,
+        await asyncio.to_thread(self.extractor, dict(item), stage, progress, check,
                                 dict(self.settings, download_dir=str(downloads)))
+        check()
+        item.update(status='extracting', detail='对齐目录并检查匹配度', progress=79)
+        self.save()
+        source = await asyncio.to_thread(align_update_source, stage, target,
+                                         item.get('match_threshold', 0.8), check)
+        check()
+        item.update(status='extracting', detail='合并更新文件', progress=85)
+        self.save()
+        await asyncio.to_thread(merge_update, source, target, check)
         check()
         item.update(status='updated', progress=100,
                     detail='文件已合并，保留原快捷方式与封面。点击"停止"结束任务，或删除任务记录。')
@@ -571,6 +597,10 @@ class Queue:
             await asyncio.to_thread(self.cleanup_downloads, item, target, downloads)
         except (OSError, ValueError):
             item['warning'] = '下载缓存未能清理；删除任务时会重试。'
+        try:
+            self.discard(stage)
+        except (OSError, ValueError):
+            item['warning'] = '更新临时目录未能清理；删除任务时会重试。'
 
     def remove(self, item):
         if item.get('mode') == 'update':

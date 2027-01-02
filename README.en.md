@@ -96,6 +96,8 @@ Updates can also be checked and applied over MCP: `gameser_check_update`, `games
 When creating a job, switch **Job mode** to "Update game", enter the absolute path of an existing game directory and the cloud-drive/direct links, and the plugin **merges** the newly downloaded files into that directory:
 
 - Game files only: Steam shortcuts, artwork, background, logo, launch options, and compatibility tools are never modified, and the launcher is not re-detected;
+- **Directory alignment**: if the archive wraps everything in a single top-level folder (e.g. `Game1.Build20270102/`), the plugin descends into it automatically before merging;
+- **Match-rate check**: before merging, the archive's second-level directories (e.g. `Game`, `Engine`, `Plugins`) are compared against the existing game directory; the Jaccard match rate must be ≥80% (adjustable via MCP `match_threshold`, 0.5–0.95), otherwise the update is refused without writing anything;
 - The target directory must already exist and live under the user's home or `/run/media/<user>`; updates never delete or roll back existing files;
 - Jobs can be paused, resumed, stopped, and their records deleted; deleting an update job only removes the record and download cache, never the game files;
 - Finished jobs show the "Updated" status. The MCP interface exposes `gameser_update_game`.

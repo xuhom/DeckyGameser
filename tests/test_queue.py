@@ -282,3 +282,49 @@ class QueueTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(item['status'], 'failed')
         self.assertIn('坏档', item['detail'])
         self.assertTrue((target / 'old.txt').is_file())
+
+    async def test_update_aligns_wrapper_and_merges_matching_dirs(self):
+        target = self.home / 'Games' / 'Game1.Build20270101'
+        for name in ('Game', 'Engine', 'Plugins'):
+            (target / name).mkdir(parents=True)
+
+        def extract(job, output, progress, check, settings):
+            check()
+            wrapper = output / 'Game1.Build20270102'
+            for name in ('Game', 'Engine', 'Plugins'):
+                (wrapper / name).mkdir(parents=True)
+                check()
+            (wrapper / 'Game' / 'game.exe').write_bytes(b'MZ')
+            (wrapper / 'Engine' / 'Engine.dll').write_bytes(b'X')
+
+        self.queue.extractor = extract
+        job = self.queue.add({'mode': 'update', 'target': str(target),
+                              'links': ['https://example.com/game.zip']})
+        await self.queue.tasks[job['id']]
+        item = self.queue.list()[0]
+        self.assertEqual(item['status'], 'updated')
+        self.assertTrue((target / 'Game' / 'game.exe').is_file())
+        self.assertTrue((target / 'Engine' / 'Engine.dll').is_file())
+        self.assertFalse((target / 'Game1.Build20270102').exists())
+        self.assertFalse(list(self.home.glob('.cache/.gameser-stage-*')))
+
+    async def test_update_refuses_low_directory_match(self):
+        target = self.home / 'Games' / 'Mismatch'
+        for name in ('Game', 'Engine', 'Plugins'):
+            (target / name).mkdir(parents=True)
+        (target / 'Keep.txt').write_text('untouched')
+
+        def extract(job, output, progress, check, settings):
+            check()
+            (output / 'Something').mkdir()
+            (output / 'Something' / 'Else.bin').write_bytes(b'X')
+
+        self.queue.extractor = extract
+        job = self.queue.add({'mode': 'update', 'target': str(target),
+                              'links': ['https://example.com/game.zip']})
+        await self.queue.tasks[job['id']]
+        item = self.queue.list()[0]
+        self.assertEqual(item['status'], 'failed')
+        self.assertIn('匹配度', item['detail'])
+        self.assertEqual((target / 'Keep.txt').read_text(), 'untouched')
+        self.assertEqual(sorted(p.name for p in target.iterdir()), ['Engine', 'Game', 'Keep.txt', 'Plugins'])

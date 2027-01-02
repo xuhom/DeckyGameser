@@ -1,6 +1,6 @@
 {
   "name": "decky-gameser",
-  "version": "1.6.0",
+  "version": "1.6.1",
   "description": "Game archive installation and Steam library management for Decky",
   "type": "module",
   "scripts": {

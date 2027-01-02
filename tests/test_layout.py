@@ -3,7 +3,7 @@ import unittest
 import zipfile
 from pathlib import Path
 
-from gameser_layout import check_entry, prepare_install
+from gameser_layout import align_update_source, check_entry, merge_update, prepare_install
 from gameser_queue import Queue
 
 
@@ -209,3 +209,76 @@ class QueueLayoutTest(unittest.IsolatedAsyncioTestCase):
             queue.action(job['id'], 'stop')
             self.assertFalse(owner.exists())
             self.assertEqual(queue.resolve(job['id'])['status'], 'stopped')
+
+
+class UpdateMatchTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name).resolve()
+        self.staging = self.root / 'staging'
+        self.staging.mkdir()
+        self.target = self.root / 'target'
+        self.target.mkdir()
+
+    def dirs(self, base, *names):
+        for name in names:
+            (base / name).mkdir()
+
+    def test_wrapper_directory_is_aligned_and_high_match_passes(self):
+        self.dirs(self.target, 'Game', 'Engine', 'Plugins')
+        wrapper = self.staging / 'Game1.Build20270102'
+        wrapper.mkdir()
+        self.dirs(wrapper, 'Game', 'Engine', 'Plugins')
+        source = align_update_source(self.staging, self.target)
+        self.assertEqual(source, wrapper)
+
+    def test_low_directory_match_is_refused(self):
+        self.dirs(self.target, 'Game', 'Engine', 'Plugins')
+        self.dirs(self.staging, 'Something', 'Else', 'Extras')
+        with self.assertRaises(ValueError) as ctx:
+            align_update_source(self.staging, self.target)
+        self.assertIn('匹配度', str(ctx.exception))
+
+    def test_empty_target_accepts_any_payload(self):
+        self.dirs(self.staging, 'Whatever')
+        source = align_update_source(self.staging, self.target)
+        self.assertEqual(source, self.staging / 'Whatever')
+
+    def test_file_only_payload_with_structured_target_is_refused(self):
+        self.dirs(self.target, 'Game', 'Engine')
+        (self.staging / 'readme.txt').write_text('x')
+        with self.assertRaises(ValueError):
+            align_update_source(self.staging, self.target)
+
+    def test_file_only_payload_with_file_only_target_merges(self):
+        (self.target / 'old.dat').write_text('keep')
+        (self.staging / 'new.dat').write_text('new')
+        source = align_update_source(self.staging, self.target)
+        self.assertEqual(source, self.staging)
+        merge_update(source, self.target)
+        self.assertEqual((self.target / 'new.dat').read_text(), 'new')
+        self.assertEqual((self.target / 'old.dat').read_text(), 'keep')
+
+    def test_merge_refuses_symlink_in_payload(self):
+        outside = self.root / 'outside'
+        outside.mkdir()
+        (self.staging / 'link').symlink_to(outside, target_is_directory=True)
+        with self.assertRaises(ValueError):
+            merge_update(self.staging, self.target)
+
+    def test_merge_refuses_type_conflict(self):
+        (self.staging / 'item').mkdir()
+        (self.target / 'item').write_text('file')
+        with self.assertRaises(ValueError):
+            merge_update(self.staging, self.target)
+
+    def test_threshold_is_configurable(self):
+        self.dirs(self.target, 'Game', 'Engine', 'Plugins')
+        wrapper = self.staging / 'Build'
+        wrapper.mkdir()
+        self.dirs(wrapper, 'Game', 'Engine')
+        with self.assertRaises(ValueError):
+            align_update_source(self.staging, self.target, 0.8)
+        source = align_update_source(self.staging, self.target, 0.5)
+        self.assertEqual(source, wrapper)

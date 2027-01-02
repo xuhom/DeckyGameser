@@ -3,6 +3,7 @@
 import json
 import os
 import re
+import shutil
 import stat
 from pathlib import Path
 
@@ -202,3 +203,86 @@ def prepare_install(stage: Path, extracted: Path, title: str, override='', check
         if wrapper:
             extracted.rmdir()
     return Path(name) / entry.relative_to(payload)
+
+
+def _entries(path):
+    """Second-level directory names; loose files alone never anchor a match."""
+    return {p.name for p in path.iterdir() if p.is_dir() and not p.is_symlink()}
+
+
+def align_update_source(staging, target, threshold=0.8, check=lambda: None):
+    """Pick the effective source root inside a freshly extracted update archive.
+
+    Archives often wrap everything in a single top-level directory (e.g. a
+    versioned folder like Game1.Build20270102). Descend through such wrappers
+    and pick the level whose entries best match the existing game directory;
+    the match rate (Jaccard similarity of directory names) must reach
+    `threshold`, otherwise the update is refused before anything is written.
+    An empty target directory has nothing to compare and is always accepted.
+    """
+    staging = Path(staging)
+    target = Path(target)
+    if not staging.is_dir() or staging.is_symlink():
+        raise ValueError('更新临时目录无效。')
+    target_entries = _entries(target) if target.is_dir() else set()
+    structured = bool(target_entries)  # a directory-only target anchors the match
+    candidates = []
+    root = staging
+    for _ in range(4):
+        candidates.append(root)
+        children = [p for p in root.iterdir() if not p.is_symlink()]
+        dirs = [p for p in children if p.is_dir()]
+        if len(dirs) == 1 and len(children) == 1:
+            root = dirs[0]
+            continue
+        break
+    best = None
+    for depth, cand in enumerate(candidates):
+        check()
+        entries = _entries(cand)
+        if not entries and not structured:
+            # Nothing to align against: a file-only payload updates as-is.
+            return cand
+        union = entries | target_entries
+        match = len(entries & target_entries) / len(union) if union else 0.0
+        if best is None or match > best[0]:
+            best = (match, depth, cand, entries)
+    match, _, cand, entries = best
+    if not entries:
+        raise ValueError('压缩包内容为空，更新已取消。')
+    if target_entries and match < threshold:
+        raise ValueError(
+            f'更新已取消：目录匹配度 {match:.0%} 低于要求的 {threshold:.0%}。'
+            f'原目录二级目录：{", ".join(sorted(target_entries)) or "（空）"}；'
+            f'压缩包二级目录：{", ".join(sorted(entries)) or "（无）"}。')
+    return cand
+
+
+def merge_update(source, target, check=lambda: None):
+    """Merge an aligned source root into the existing game directory.
+
+    Overwrites files that exist in the update, keeps files that do not, and
+    refuses symlinks and file/directory type conflicts. Never deletes the
+    target directory itself.
+    """
+    source = Path(source)
+    target = Path(target)
+    if not source.is_dir() or source.is_symlink() or not target.is_dir() or target.is_symlink():
+        raise ValueError('更新源或目标目录无效。')
+    for entry in sorted(source.iterdir()):
+        check()
+        if entry.is_symlink():
+            raise ValueError(f'压缩包内含符号链接（{entry.name}），更新已拒绝。')
+        dest = target / entry.name
+        if dest.is_symlink():
+            raise ValueError(f'目标目录内存在符号链接（{entry.name}），更新已拒绝。')
+        if entry.is_dir():
+            if dest.exists() and not dest.is_dir():
+                raise ValueError(f'目标 {entry.name} 类型冲突（文件与目录），更新已拒绝。')
+            shutil.copytree(entry, dest, dirs_exist_ok=True)
+        else:
+            if dest.is_dir():
+                raise ValueError(f'目标 {entry.name} 类型冲突（目录与文件），更新已拒绝。')
+            if dest.exists():
+                dest.unlink()
+            shutil.copy2(entry, dest)

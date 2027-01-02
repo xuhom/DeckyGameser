@@ -11,7 +11,7 @@ import gameser_cloudtools as cloudtools
 import gameser_update
 
 PROTOCOL_VERSION = '2025-03-26'
-SERVER_INFO = {'name': 'decky-gameser', 'title': 'Decky Gameser', 'version': '1.6.0'}
+SERVER_INFO = {'name': 'decky-gameser', 'title': 'Decky Gameser', 'version': '1.6.1'}
 
 JOB_ACTIONS = ('pause', 'resume', 'stop', 'delete', 'retry_steam')
 
@@ -34,7 +34,7 @@ TOOLS = [
          'steam_store_id': {'type': 'integer'},
          'access_code': {'type': 'string', 'description': '网盘提取码'},
      }, 'required': ['name', 'links']}},
-    {'name': 'gameser_update_game', 'description': '更新已有游戏：把网盘下载的新文件合并到指定游戏目录，仅更新游戏文件，不改动 Steam 快捷方式、封面、启动选项与兼容层。目标目录必须已存在。',
+    {'name': 'gameser_update_game', 'description': '更新已有游戏：把网盘下载的新文件合并到指定游戏目录，仅更新游戏文件，不改动 Steam 快捷方式、封面、启动选项与兼容层。目标目录必须已存在。解压后先对齐压缩包目录层级（自动下钻单一包装目录），并校验压缩包二级目录与原游戏目录的匹配度（默认 ≥80%，Jaccard），不达标则拒绝更新、不写入任何文件。',
      'inputSchema': {'type': 'object', 'properties': {
          'target': {'type': 'string', 'description': '已存在的目标游戏目录绝对路径（用户主目录或 /run/media/<用户> 下）'},
          'links': {'type': 'array', 'items': {'type': 'string'}, 'minItems': 1, 'maxItems': 128,
@@ -42,6 +42,8 @@ TOOLS = [
          'name': {'type': 'string', 'maxLength': 160, 'description': '任务名称，留空用目录名'},
          'archive_password': {'type': 'string'},
          'access_code': {'type': 'string', 'description': '网盘提取码'},
+         'match_threshold': {'type': 'number', 'minimum': 0.5, 'maximum': 0.95,
+                             'description': '目录匹配度阈值（0-1，默认 0.8）'},
      }, 'required': ['target', 'links']}},
     {'name': 'gameser_list_jobs', 'description': '列出全部任务（安装中与已安装），可按状态或类型过滤。',
      'inputSchema': {'type': 'object', 'properties': {
@@ -127,6 +129,7 @@ class McpServer:
         if not payload.get('name'):
             payload.pop('name', None)
         return self.queue.add(payload)
+
 
     def _list_jobs(self, arguments):
         jobs = self.queue.list()
