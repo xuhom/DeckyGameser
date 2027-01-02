@@ -19,6 +19,7 @@ const statuses = new Map(Object.entries({
   awaiting_steam: ["retry_steam", "delete"],
   configuring: [],
   installed: ["refresh_artwork", "delete"],
+  updated: ["delete"],
   deleting: [],
 }));
 const providerByHost = new Map([
@@ -829,6 +830,24 @@ function syncJobKind() {
   sourceError("");
 }
 
+function syncJobMode() {
+  syncJobKind();
+  const update = $("job-mode").value === "update";
+  $("update-target-field").hidden = !update;
+  $("job-kind").disabled = update;
+  if (update) $("job-kind").value = "game";
+  $("game-name").required = !update;
+  if (update) $("game-name").setCustomValidity("");
+  for (const field of $("game-options").querySelectorAll(".field")) {
+    field.hidden = update && !field.querySelector("#archive-password");
+  }
+  if (update) {
+    $("game-options").hidden = false;
+    $("game-options").open = true;
+  }
+  sourceError("");
+}
+
 function sourceError(text) {
   message("source-error", text);
   const links = $("links");
@@ -847,10 +866,11 @@ async function runSubmit(event) {
   if (!token || button.disabled) return;
   message("form-message", "");
   const fields = new FormData(form);
+  const mode = $("job-mode").value === "update" ? "update" : "install";
   const name = fields.get("name").trim();
   const links = lines(fields.get("links"));
-  const kind = fields.get("kind");
-  if (!name) {
+  const kind = mode === "update" ? "game" : fields.get("kind");
+  if (mode === "install" && !name) {
     $("game-name").setCustomValidity(t("nameRequired"));
     $("game-name").reportValidity();
     return;
@@ -858,6 +878,11 @@ async function runSubmit(event) {
   const providers = new Set(links.map(providerFor));
   if (!links.length || providers.has(null)) return sourceError(t("linksInvalid"));
   if (providers.size > 1) return sourceError(t("mixedProviders"));
+  if (mode === "update" && !(fields.get("target") || "").trim()) {
+    message("form-message", t("targetRequired"));
+    $("update-target").focus();
+    return;
+  }
   if (kind === "rom") {
     if (links.length !== 1) return sourceError(t("romInvalid"));
     if (providers.has("direct")) {
@@ -870,9 +895,14 @@ async function runSubmit(event) {
     }
   }
   sourceError("");
-  const body = { name, links, kind };
+  const body = mode === "update"
+    ? { mode: "update", target: fields.get("target").trim(), links }
+    : { name, links, kind };
   if (!providers.has("direct") && fields.get("access_code")) body.access_code = fields.get("access_code");
-  if (kind === "game") {
+  if (mode === "update") {
+    const password = fields.get("archive_password");
+    if (password) body.archive_password = password;
+  } else if (kind === "game") {
     body.input_mode = fields.get("input_mode");
     body.proton = fields.get("proton").trim();
     for (const field of ["entrypoint", "genre", "game_root"]) {
@@ -894,12 +924,12 @@ async function runSubmit(event) {
   }
   const current = session;
   button.disabled = true;
-  button.textContent = t("submitting");
+  button.textContent = mode === "update" ? t("submitting") : t("submitting");
   try {
     await api("/api/jobs", { method: "POST", body });
     if (current !== session) return;
     form.reset();
-    syncJobKind();
+    syncJobMode();
     $('game-options').open = false;
     $('create-dialog').close();
     message('queue-message', t('submitted'), 'success');
@@ -908,7 +938,7 @@ async function runSubmit(event) {
     if (current === session && !authFailure(error)) message($('create-dialog').open ? 'form-message' : 'queue-message', error.message);
   } finally {
     button.disabled = false;
-    button.textContent = t("submit");
+    button.textContent = t($("job-mode").value === "update" ? "submitUpdate" : "submit");
   }
 }
 
@@ -948,6 +978,7 @@ $('new-job').addEventListener('click', () => {
 });
 $('cancel-job').addEventListener('click', () => $('create-dialog').close());
 $("job-kind").addEventListener("change", syncJobKind);
+$("job-mode").addEventListener("change", syncJobMode);
 $("job-form").addEventListener("submit", runSubmit);
 function syncArt() {
   const title = $('game-name').value.trim();
@@ -1071,7 +1102,7 @@ const incoming = hash.get("token");
 if (hash.has("token")) history.replaceState(null, "", `${location.pathname}${location.search}`);
 const initialToken = incoming?.trim() || storedToken();
 applyLanguage();
-syncJobKind();
+syncJobMode();
 if (initialToken) {
   $("token").value = initialToken;
   void connect(initialToken);

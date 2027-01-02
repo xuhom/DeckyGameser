@@ -13,7 +13,7 @@ from gameser_layout import check_entry, prepare_install
 from gameser_shares import share_provider
 
 PUBLIC = ('id', 'name', 'provider', 'kind', 'status', 'progress', 'detail', 'warning', 'executable', 'steam_blocked',
-          'steam_app_id', 'genre', 'input_mode', 'proton', 'executable_candidates')
+          'steam_app_id', 'genre', 'input_mode', 'proton', 'executable_candidates', 'mode', 'target')
 PRIVATE_SOURCE = ('url', 'password', 'volumes', 'share_url', 'access_code')
 
 # Job ids: new tasks use a per-day sequence "yyyyMMdd-n" (easy to find folders by date);
@@ -116,7 +116,44 @@ class Queue:
             raise ValueError('游戏目录必须是用户主目录或 /run/media/<用户> 下的专用子目录。')
         return path
 
+    def update_target(self, value):
+        """Validate an existing game directory that a merge update may write into."""
+        if not value:
+            raise ValueError('请填写目标游戏目录。')
+        candidate = Path(value)
+        if not candidate.is_absolute():
+            raise ValueError('目标游戏目录必须是绝对路径。')
+        if candidate.is_symlink():
+            raise ValueError('目标游戏目录不得是符号链接。')
+        path = candidate.resolve()
+        if path in (self.home, self.media) or not (path.is_relative_to(self.home) or
+                path.is_relative_to(self.media)) or path.is_relative_to(self.state.resolve()):
+            raise ValueError('目标游戏目录必须是用户主目录或 /run/media/<用户> 下的专用子目录。')
+        if not path.is_dir():
+            raise ValueError('目标游戏目录不存在。')
+        cache = self.download_root()
+        if path.is_relative_to(cache) or cache.is_relative_to(path):
+            raise ValueError('目标游戏目录不得与下载缓存目录重叠。')
+        return path
+
     def paths(self, item):
+        if item.get('mode') == 'update':
+            value = item.get('target', '')
+            if not isinstance(value, str) or not value:
+                raise ValueError('更新任务缺少目标游戏目录。')
+            target = Path(value)
+            if not target.is_absolute() or target.is_symlink() or not target.is_dir():
+                raise ValueError('目标游戏目录不存在或无效，更新已取消。')
+            if not JOB_ID_RE.fullmatch(item['id']):
+                raise ValueError('受管目录发生变化，已拒绝操作。')
+            cache_root = self.download_root(item.get('download_root', ''))
+            if item.get('download_root') and str(cache_root) != item['download_root']:
+                raise ValueError('下载临时目录发生变化，已拒绝操作。')
+            downloads = cache_root / ('.gameser-download-' + item['id'])
+            if downloads.is_relative_to(target) or target.is_relative_to(downloads):
+                raise ValueError('下载缓存不得与游戏目录重叠。')
+            # Update jobs never own a staging directory; this path is never created.
+            return target, cache_root / ('.gameser-stage-' + item['id']), downloads
         root = self.root(item['root'])
         if str(root) != item['root'] or not JOB_ID_RE.fullmatch(item['id']):
             raise ValueError('受管目录发生变化，已拒绝操作。')
@@ -190,11 +227,16 @@ class Queue:
     def add(self, data):
         if not isinstance(data, dict) or len(self.items) >= 500:
             raise ValueError('请求无效或任务数量已达上限。')
+        job_mode = text(data, 'mode', 'install')
+        if job_mode not in ('install', 'update'):
+            raise ValueError('任务模式无效。')
         name = text(data, 'name', limit=160)
         links = data.get('links')
-        if not name or not isinstance(links, list) or not 1 <= len(links) <= 128 or not all(
-                isinstance(url, str) and 1 <= len(url) <= 4096 and not any(c.isspace() for c in url) for url in links):
-            raise ValueError('请填写游戏名和有效链接（每行一个）。')
+        links_ok = isinstance(links, list) and 1 <= len(links) <= 128 and all(
+            isinstance(url, str) and 1 <= len(url) <= 4096 and not any(c.isspace() for c in url) for url in links)
+        if not links_ok or (job_mode == 'install' and not name):
+            raise ValueError('请填写游戏名和有效链接（每行一个）。' if job_mode == 'install'
+                             else '请填写有效链接（每行一个）。')
         provider = classify(links[0])
         if any(classify(link) != provider for link in links):
             raise ValueError('同一任务不能混用来源。')
@@ -202,29 +244,41 @@ class Queue:
         if kind not in ('game', 'rom'):
             raise ValueError('Unsupported job kind.')
         root = self.root(text(data, 'game_root'), kind)
-        entrypoint = text(data, 'entrypoint')
-        if entrypoint:
-            entrypoint = relative(entrypoint)
-        mode = text(data, 'input_mode', 'auto')
-        proton = text(data, 'proton', 'auto', limit=128) or 'none'
-        if proton and not re.fullmatch(r'[A-Za-z0-9_.+-]+', proton):
-            raise ValueError('Proton 兼容工具 ID 无效。')
-        if mode not in ('auto', 'gamepad', 'keyboard'):
-            raise ValueError('输入模式无效。')
-        gid = data.get('steamgriddb_id')
-        sid = data.get('steam_store_id')
-        if sid is not None and (type(sid) is not int or not 1 <= sid <= 2**31-1 or gid is not None):
-            raise ValueError('请只指定一个有效的 Steam AppID 或 SteamGridDB ID。')
-        if gid is not None and (type(gid) is not int or not 1 <= gid <= 2**31-1):
-            raise ValueError('SteamGridDB 游戏 ID 无效。')
+        target = None
+        if job_mode == 'update':
+            if kind != 'game':
+                raise ValueError('更新仅支持 PC 游戏。')
+            target = self.update_target(text(data, 'target', limit=4096))
+            if not name:
+                name = target.name
         password = data.get('archive_password', '')
         if not isinstance(password, str) or len(password) > 512 or '\x00' in password:
             raise ValueError('压缩包密码无效。')
-        item = dict(id=self.next_id(root), name=name, provider=provider, root=str(root), status='queued', kind=kind,
-                    legacy_download=False, direct_install=True,
-                    progress=0, detail='等待安装', warning='', steam_app_id=0, executable='',
-                    entrypoint=entrypoint, input_mode=mode, genre=text(data, 'genre', limit=128),
-                    proton=proton, steamgriddb_id=gid, steam_store_id=sid, password=password)
+        if job_mode == 'update':
+            item = dict(id=self.next_id(root), name=name, provider=provider, root=str(root), status='queued',
+                        kind=kind, mode='update', target=str(target), legacy_download=False, direct_install=True,
+                        progress=0, detail='等待更新', warning='', password=password)
+        else:
+            entrypoint = text(data, 'entrypoint')
+            if entrypoint:
+                entrypoint = relative(entrypoint)
+            mode = text(data, 'input_mode', 'auto')
+            proton = text(data, 'proton', 'auto', limit=128) or 'none'
+            if proton and not re.fullmatch(r'[A-Za-z0-9_.+-]+', proton):
+                raise ValueError('Proton 兼容工具 ID 无效。')
+            if mode not in ('auto', 'gamepad', 'keyboard'):
+                raise ValueError('输入模式无效。')
+            gid = data.get('steamgriddb_id')
+            sid = data.get('steam_store_id')
+            if sid is not None and (type(sid) is not int or not 1 <= sid <= 2**31-1 or gid is not None):
+                raise ValueError('请只指定一个有效的 Steam AppID 或 SteamGridDB ID。')
+            if gid is not None and (type(gid) is not int or not 1 <= gid <= 2**31-1):
+                raise ValueError('SteamGridDB 游戏 ID 无效。')
+            item = dict(id=self.next_id(root), name=name, provider=provider, root=str(root), status='queued',
+                        kind=kind, mode='install', legacy_download=False, direct_install=True,
+                        progress=0, detail='等待安装', warning='', steam_app_id=0, executable='',
+                        entrypoint=entrypoint, input_mode=mode, genre=text(data, 'genre', limit=128),
+                        proton=proton, steamgriddb_id=gid, steam_store_id=sid, password=password)
         if provider == 'direct':
             if len(links) == 1:
                 item['url'] = links[0]
@@ -279,6 +333,8 @@ class Queue:
             raise ValueError('游戏任务目录已被替换，已拒绝操作。')
 
     def discard_partial(self, item, final, stage):
+        if item.get('mode') == 'update':
+            return  # A merge update never rolls back or deletes the user's game directory.
         if not item.get('direct_install'):
             # Only pre-upgrade tasks ever used the sibling staging path.
             self.discard(stage)
@@ -298,6 +354,7 @@ class Queue:
     async def run(self, item, flag):
         details = {'pausing': ('paused', '已暂停，可继续安装。'),
                    'stopping': ('stopped', '已停止。')}
+        update = item.get('mode') == 'update'
         paths = None
         try:
             async with self.worker:
@@ -307,61 +364,64 @@ class Queue:
                 check()
                 final, stage, downloads = paths = self.paths(item)
                 final.parent.mkdir(parents=True, exist_ok=True)
-                rom = item.get('kind') == 'rom'
-                if final.exists() and item.get('pending_entry'):
-                    # The validated entry was persisted just before marking the job ready.
-                    if item.get('direct_install'):
-                        self.verify_output(item, final)
-                    entry = item['pending_entry']
-                    check_entry(final, entry)
-                    item['output_identity'] = self.output_identity(final)
-                    item['direct_install'] = True
+                if update:
+                    await self.run_update(item, final, downloads, check)
                 else:
-                    if final.exists() and not (item.get('direct_install') and item.get('output_identity')
-                                               and not item.get('executable')):
-                        raise ValueError('目标目录已存在，无法恢复安装。')
-                    self.prepare_cache(downloads)
-                    if 'download_root' not in item:
-                        item.setdefault('legacy_download', True)
-                        item['download_root'] = str(downloads.parent)
-                        self.save()
-                    await asyncio.to_thread(self.discard_partial, item, final, stage)
-                    check()
-                    final.mkdir(mode=0o700)
-                    item.update(direct_install=True, output_identity=self.output_identity(final))
-                    item.pop('pending_entry', None)
-                    item.update(status='downloading', detail='准备下载', progress=0)
-                    self.save()
-                    loop = asyncio.get_running_loop()
-                    def progress(percent, detail):
-                        loop.call_soon_threadsafe(self.progress, item, percent, detail)
-                    await asyncio.to_thread(self.extractor, dict(item), final, progress, check,
-                                            dict(self.settings, download_dir=str(downloads)))
-                    check()
-                    self.verify_output(item, final)
-                    if rom:
-                        entry = self.rom_entry(item, final)
+                    rom = item.get('kind') == 'rom'
+                    if final.exists() and item.get('pending_entry'):
+                        # The validated entry was persisted just before marking the job ready.
+                        if item.get('direct_install'):
+                            self.verify_output(item, final)
+                        entry = item['pending_entry']
+                        check_entry(final, entry)
+                        item['output_identity'] = self.output_identity(final)
+                        item['direct_install'] = True
                     else:
-                        entry = str(await asyncio.to_thread(prepare_install, final, final, item['name'],
-                                                            item.get('entrypoint', ''), check))
-                    check()
-                    self.verify_output(item, final)
-                    check_entry(final, entry)
-                    item['pending_entry'] = entry
+                        if final.exists() and not (item.get('direct_install') and item.get('output_identity')
+                                                   and not item.get('executable')):
+                            raise ValueError('目标目录已存在，无法恢复安装。')
+                        self.prepare_cache(downloads)
+                        if 'download_root' not in item:
+                            item.setdefault('legacy_download', True)
+                            item['download_root'] = str(downloads.parent)
+                            self.save()
+                        await asyncio.to_thread(self.discard_partial, item, final, stage)
+                        check()
+                        final.mkdir(mode=0o700)
+                        item.update(direct_install=True, output_identity=self.output_identity(final))
+                        item.pop('pending_entry', None)
+                        item.update(status='downloading', detail='准备下载', progress=0)
+                        self.save()
+                        loop = asyncio.get_running_loop()
+                        def progress(percent, detail):
+                            loop.call_soon_threadsafe(self.progress, item, percent, detail)
+                        await asyncio.to_thread(self.extractor, dict(item), final, progress, check,
+                                                dict(self.settings, download_dir=str(downloads)))
+                        check()
+                        self.verify_output(item, final)
+                        if rom:
+                            entry = self.rom_entry(item, final)
+                        else:
+                            entry = str(await asyncio.to_thread(prepare_install, final, final, item['name'],
+                                                                item.get('entrypoint', ''), check))
+                        check()
+                        self.verify_output(item, final)
+                        check_entry(final, entry)
+                        item['pending_entry'] = entry
+                        self.save()
+                    item.update(status='installed' if rom else 'awaiting_steam', progress=100,
+                                 detail='ROM downloaded' if rom else '等待 Steam 游戏模式注册',
+                                 executable=str(final / entry))
+                    for key in (*PRIVATE_SOURCE, 'pending_entry'):
+                        item.pop(key, None)
                     self.save()
-                item.update(status='installed' if rom else 'awaiting_steam', progress=100,
-                             detail='ROM downloaded' if rom else '等待 Steam 游戏模式注册',
-                             executable=str(final / entry))
-                for key in (*PRIVATE_SOURCE, 'pending_entry'):
-                    item.pop(key, None)
-                self.save()
-                try:
-                    await asyncio.to_thread(self.cleanup_downloads, item, final, downloads)
-                except (OSError, ValueError):
-                    item['warning'] = '下载缓存未能清理；删除游戏时会重试。'
+                    try:
+                        await asyncio.to_thread(self.cleanup_downloads, item, final, downloads)
+                    except (OSError, ValueError):
+                        item['warning'] = '下载缓存未能清理；删除游戏时会重试。'
         except Exception as error:
             selection = self.entry_selection(error)
-            if selection is not None and item['status'] in ('queued', 'downloading', 'extracting'):
+            if not update and selection is not None and item['status'] in ('queued', 'downloading', 'extracting'):
                 # Keep the extracted files so the user can choose the real launcher,
                 # then continue straight to Steam registration.
                 item.update(status='awaiting_entry', progress=100, executable_candidates=selection,
@@ -369,6 +429,13 @@ class Queue:
             else:
                 status, detail = details.get(item['status'], ('failed', str(error) if isinstance(error, ValueError)
                                             else '安装失败：请检查来源、压缩包格式、可用空间和目录权限。'))
+                if update:
+                    if item['status'] == 'pausing':
+                        detail = '已暂停，可继续更新。'
+                    elif item['status'] == 'stopping':
+                        detail = '已停止更新。已写入的文件保留在目标目录。'
+                    elif status == 'failed' and not isinstance(error, ValueError):
+                        detail = '更新失败：请检查来源、压缩包格式、可用空间和目录权限。'
                 item.update(status=status, detail=detail)
                 if paths and status in ('paused', 'stopped', 'failed'):
                     try:
@@ -435,7 +502,8 @@ class Queue:
             item.update(status='pausing' if action == 'pause' else 'stopping', detail='等待当前读写操作结束')
             self.flags[ident].set()
         elif action == 'resume' and status in ('paused', 'failed') and ident not in self.tasks:
-            item.update(status='queued', detail='等待安装', warning='')
+            item.update(status='queued', detail='等待更新' if item.get('mode') == 'update' else '等待安装',
+                        warning='')
             self.start(item)
         elif action == 'stop' and status in ('paused', 'failed') and ident not in self.tasks:
             final, stage, downloads = self.paths(item)
@@ -444,7 +512,7 @@ class Queue:
                 self.cleanup_downloads(item, final, downloads)
             except (OSError, ValueError):
                 item['warning'] = '未能清理临时文件；删除任务时会重试。'
-            item.update(status='stopped', detail='已停止。')
+            item.update(status='stopped', detail='已停止更新。' if item.get('mode') == 'update' else '已停止。')
             for key in PRIVATE_SOURCE:
                 item.pop(key, None)
         elif action == 'stop' and status == 'awaiting_entry' and ident not in self.tasks:
@@ -458,8 +526,8 @@ class Queue:
             item.pop('executable_candidates', None)
             for key in PRIVATE_SOURCE:
                 item.pop(key, None)
-        elif action == 'delete' and status in ('stopped', 'failed', 'awaiting_steam', 'awaiting_entry', 'installed', 'deleting') and ident not in self.tasks:
-            if item['steam_app_id']:
+        elif action == 'delete' and status in ('stopped', 'failed', 'awaiting_steam', 'awaiting_entry', 'installed', 'updated', 'deleting') and ident not in self.tasks:
+            if item.get('steam_app_id'):
                 item.update(status='deleting', detail='等待 Steam 移除快捷方式', steam_blocked=False)
             elif item.get('creation_pending'):
                 raise ValueError('Steam 注册结果尚未确认；请先在 Decky 重试注册。')
@@ -473,7 +541,50 @@ class Queue:
         self.save()
         return self.public(item)
 
+    async def run_update(self, item, target, downloads, check):
+        """Merge-extract downloads into an existing game directory.
+
+        Unlike a fresh install this never removes or rolls back the target: it
+        validates the directory, extracts over it, and stops there — no entry
+        selection, no Steam registration, no artwork, no compatibility tool.
+        """
+        current = self.output_identity(target)  # must be a real user-owned directory
+        if item.get('output_identity') and current != item['output_identity']:
+            raise ValueError('目标游戏目录已被替换，已拒绝操作。')
+        item['output_identity'] = current
+        item.update(status='downloading', detail='准备更新', progress=0)
+        self.save()
+        self.prepare_cache(downloads)
+        item.setdefault('download_root', str(downloads.parent))
+        loop = asyncio.get_running_loop()
+        def progress(percent, detail):
+            loop.call_soon_threadsafe(self.progress, item, percent, detail)
+        await asyncio.to_thread(self.extractor, dict(item), target, progress, check,
+                                dict(self.settings, download_dir=str(downloads)))
+        check()
+        item.update(status='updated', progress=100,
+                    detail='文件已合并，保留原快捷方式与封面。点击"停止"结束任务，或删除任务记录。')
+        for key in (*PRIVATE_SOURCE,):
+            item.pop(key, None)
+        self.save()
+        try:
+            await asyncio.to_thread(self.cleanup_downloads, item, target, downloads)
+        except (OSError, ValueError):
+            item['warning'] = '下载缓存未能清理；删除任务时会重试。'
+
     def remove(self, item):
+        if item.get('mode') == 'update':
+            # Update jobs only own their record and download cache, never the game files.
+            if item.get('download_root'):
+                try:
+                    cache_root = Path(item['download_root'])
+                    if str(cache_root) == item['download_root'] and not cache_root.is_symlink():
+                        self.discard_cache(cache_root / ('.gameser-download-' + item['id']))
+                except (OSError, ValueError):
+                    pass
+            del self.items[item['id']]
+            self.save()
+            return
         final, stage, downloads = self.paths(item)
         if final.exists() and item.get('output_identity'):
             self.verify_output(item, final)

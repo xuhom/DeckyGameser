@@ -222,3 +222,63 @@ class QueueTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.queue.list()[0]['status'], 'stopped')
         with self.assertRaises(ValueError):
             self.queue.action(job['id'], 'resume')
+
+    async def test_update_job_merges_into_existing_directory(self):
+        target = self.home / 'Games' / 'Existing'
+        target.mkdir(parents=True)
+        (target / 'old.txt').write_text('keep me')
+        job = self.queue.add({'mode': 'update', 'target': str(target),
+                              'links': ['https://example.com/game.zip']})
+        await self.queue.tasks[job['id']]
+        item = self.queue.list()[0]
+        self.assertEqual(item['status'], 'updated')
+        self.assertEqual(item['progress'], 100)
+        self.assertEqual((target / 'old.txt').read_text(), 'keep me')
+        self.assertTrue((target / 'game.exe').is_file())
+        self.assertNotIn('steam_app_id', item)
+        self.assertNotIn('executable', item)
+        self.assertEqual(self.queue.claim(), None)
+
+    async def test_update_delete_keeps_game_files(self):
+        target = self.home / 'Games' / 'Existing2'
+        target.mkdir(parents=True)
+        job = self.queue.add({'mode': 'update', 'target': str(target),
+                              'links': ['https://example.com/game.zip']})
+        await self.queue.tasks[job['id']]
+        self.queue.action(job['id'], 'delete')
+        self.assertEqual(self.queue.list(), [])
+        self.assertTrue(target.is_dir())
+        self.assertTrue((target / 'game.exe').is_file())
+
+    async def test_update_requires_existing_target_directory(self):
+        with self.assertRaises(ValueError):
+            self.queue.add({'mode': 'update', 'target': str(self.home / 'missing'),
+                            'links': ['https://example.com/game.zip']})
+
+    async def test_update_rejects_rom_and_bad_targets(self):
+        target = self.home / 'Games' / 'Existing3'
+        target.mkdir(parents=True)
+        with self.assertRaises(ValueError):
+            self.queue.add({'mode': 'update', 'kind': 'rom', 'target': str(target),
+                            'links': ['https://example.com/game.nsp']})
+        with self.assertRaises(ValueError):
+            self.queue.add({'mode': 'update', 'target': '/', 'links': ['https://example.com/game.zip']})
+        with self.assertRaises(ValueError):
+            self.queue.add({'mode': 'update', 'target': str(self.home / 'state'),
+                            'links': ['https://example.com/game.zip']})
+
+    async def test_update_failure_keeps_directory_and_reports_update(self):
+        def extract(job, output, progress, check, settings):
+            raise ValueError('坏档')
+
+        self.queue.extractor = extract
+        target = self.home / 'Games' / 'Existing4'
+        target.mkdir(parents=True)
+        (target / 'old.txt').write_text('keep me')
+        job = self.queue.add({'mode': 'update', 'target': str(target),
+                              'links': ['https://example.com/game.zip']})
+        await self.queue.tasks[job['id']]
+        item = self.queue.list()[0]
+        self.assertEqual(item['status'], 'failed')
+        self.assertIn('坏档', item['detail'])
+        self.assertTrue((target / 'old.txt').is_file())

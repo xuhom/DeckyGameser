@@ -525,18 +525,21 @@ class _BoundedTarReader:
 
 
 class _Extractor:
-    def __init__(self, root, max_bytes, max_members, check, report):
+    def __init__(self, root, max_bytes, max_members, check, report, merge=False):
         self.root = root
         self.max_bytes = max_bytes
         self.max_members = max_members
         self.check = check
         self.report = report
+        self.merge = merge
         self.paths = {}
         self.total = 0
         self.files = 0
         self.members = 0
 
     def discard_attempt(self):
+        if self.merge:
+            return  # A merge update never rolls back or removes existing user files.
         # Paths are registered parent-first under the private staging root.
         for target, directory, _ in reversed(self.paths.values()):
             self.check()
@@ -572,13 +575,19 @@ class _Extractor:
                 if len(self.paths) >= self.max_members:
                     raise ValueError('Archive path count exceeds the limit')
                 if is_dir:
-                    target.mkdir(mode=0o755)
+                    if self.merge and target.exists() and not target.is_dir():
+                        raise ValueError('Merge update conflicts with an existing non-directory')
+                    target.mkdir(mode=0o755, exist_ok=self.merge)
             if previous is None or final:
                 self.paths[key] = target, is_dir, final
         if directory:
             return
+        if self.merge:
+            # Refuse to follow symlinks or clobber non-files when merging into a live directory.
+            if target.is_symlink() or (target.exists() and not target.is_file()):
+                raise ValueError('Merge update conflicts with an existing non-file')
         remaining = size
-        with open_file() as source, target.open('xb') as dest:
+        with open_file() as source, target.open('wb' if self.merge else 'xb') as dest:
             while remaining:
                 self.check()
                 data = source.read(min(_CHUNK, remaining))
@@ -956,7 +965,10 @@ def download_and_extract(job: dict, staging: Path, progress: callable,
     fields from untrusted job submissions.
     """
     parts, kind = _parts_for_job(job)
-    if staging.is_symlink() or not staging.is_dir() or any(staging.iterdir()):
+    merge = job.get('mode') == 'update'
+    if staging.is_symlink() or not staging.is_dir():
+        raise ValueError('Extraction target must be a directory')
+    if not merge and any(staging.iterdir()):
         raise ValueError('Extraction staging must be a private, empty directory')
     maximum = _limit(settings, 'max_download_bytes', 256 * _GIB)
     expanded = _limit(settings, 'max_extract_bytes', 512 * _GIB)
@@ -980,7 +992,7 @@ def download_and_extract(job: dict, staging: Path, progress: callable,
 
         for password in passwords:
             check()
-            extractor = _Extractor(staging, expanded, members, check, report_extracted)
+            extractor = _Extractor(staging, expanded, members, check, report_extracted, merge=merge)
             try:
                 attempt(password, extractor)
                 return

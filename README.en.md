@@ -28,6 +28,7 @@ A Steam Deck game installation manager built on the [official Decky plugin templ
 - 🎮 **Steam integration** - Adds games as non-Steam titles, with compatibility tool and launch options support
 - 📱 **WebUI management** - Full web interface with pause, resume, stop, and delete for tasks
 - 🔄 **Self-update** - Check for and apply GitHub Release updates from the settings panel, no manual download needed
+- 🧩 **Game updates** - A "Update game" job mode merges new cloud-drive files into an existing game directory without touching Steam shortcuts or artwork
 
 ## Use Cases
 
@@ -89,6 +90,15 @@ The settings panel has a built-in **Version updates** section:
 3. Restart the plugin once after updating (toggle it off/on on the Decky plugin page, or reboot the device) for the new version to take effect.
 
 Updates can also be checked and applied over MCP: `gameser_check_update`, `gameser_apply_update`, `gameser_update_status`.
+
+## Update a Game
+
+When creating a job, switch **Job mode** to "Update game", enter the absolute path of an existing game directory and the cloud-drive/direct links, and the plugin **merges** the newly downloaded files into that directory:
+
+- Game files only: Steam shortcuts, artwork, background, logo, launch options, and compatibility tools are never modified, and the launcher is not re-detected;
+- The target directory must already exist and live under the user's home or `/run/media/<user>`; updates never delete or roll back existing files;
+- Jobs can be paused, resumed, stopped, and their records deleted; deleting an update job only removes the record and download cache, never the game files;
+- Finished jobs show the "Updated" status. The MCP interface exposes `gameser_update_game`.
 
 ## Configuration
 

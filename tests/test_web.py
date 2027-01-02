@@ -33,7 +33,7 @@ class FixtureQueue:
         return self.home
 
     def add(self, payload):
-        item = {'id': '0' * 32, 'name': payload['name'], 'status': 'queued'}
+        item = {'id': '0' * 32, 'name': payload.get('name', ''), 'status': 'queued'}
         self.jobs.append(item)
         return item
 

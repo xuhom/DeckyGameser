@@ -11,7 +11,7 @@ import gameser_cloudtools as cloudtools
 import gameser_update
 
 PROTOCOL_VERSION = '2025-03-26'
-SERVER_INFO = {'name': 'decky-gameser', 'title': 'Decky Gameser', 'version': '1.5.0'}
+SERVER_INFO = {'name': 'decky-gameser', 'title': 'Decky Gameser', 'version': '1.6.0'}
 
 JOB_ACTIONS = ('pause', 'resume', 'stop', 'delete', 'retry_steam')
 
@@ -34,6 +34,15 @@ TOOLS = [
          'steam_store_id': {'type': 'integer'},
          'access_code': {'type': 'string', 'description': '网盘提取码'},
      }, 'required': ['name', 'links']}},
+    {'name': 'gameser_update_game', 'description': '更新已有游戏：把网盘下载的新文件合并到指定游戏目录，仅更新游戏文件，不改动 Steam 快捷方式、封面、启动选项与兼容层。目标目录必须已存在。',
+     'inputSchema': {'type': 'object', 'properties': {
+         'target': {'type': 'string', 'description': '已存在的目标游戏目录绝对路径（用户主目录或 /run/media/<用户> 下）'},
+         'links': {'type': 'array', 'items': {'type': 'string'}, 'minItems': 1, 'maxItems': 128,
+                   'description': '分享链接或直链列表'},
+         'name': {'type': 'string', 'maxLength': 160, 'description': '任务名称，留空用目录名'},
+         'archive_password': {'type': 'string'},
+         'access_code': {'type': 'string', 'description': '网盘提取码'},
+     }, 'required': ['target', 'links']}},
     {'name': 'gameser_list_jobs', 'description': '列出全部任务（安装中与已安装），可按状态或类型过滤。',
      'inputSchema': {'type': 'object', 'properties': {
          'status': {'type': 'string', 'description': '按状态过滤'},
@@ -110,6 +119,14 @@ class McpServer:
 
     def _create_task(self, arguments):
         return self.queue.add(arguments)
+
+    def _update_game(self, arguments):
+        if not isinstance(arguments, dict):
+            raise ValueError('参数无效。')
+        payload = dict(arguments, mode='update', kind='game')
+        if not payload.get('name'):
+            payload.pop('name', None)
+        return self.queue.add(payload)
 
     def _list_jobs(self, arguments):
         jobs = self.queue.list()
@@ -211,6 +228,7 @@ class McpServer:
     _DISPATCH = {
         'gameser_status': lambda self, a, e: self._status(),
         'gameser_create_task': lambda self, a, e: self._create_task(a),
+        'gameser_update_game': lambda self, a, e: self._update_game(a),
         'gameser_list_jobs': lambda self, a, e: self._list_jobs(a),
         'gameser_get_job': lambda self, a, e: self._get_job(a),
         'gameser_job_action': lambda self, a, e: self._job_action(a),

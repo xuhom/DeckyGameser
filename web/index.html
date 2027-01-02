@@ -148,6 +148,14 @@
         <div class="panel-head queue-head"><h2 id="create-heading" data-i18n="create">新建安装任务</h2><button type="button" class="quiet" id="cancel-job" data-i18n="cancel">取消</button></div>
         <form id="job-form" class="fields">
           <div class="field">
+            <label for="job-mode" data-i18n="jobMode">任务模式</label>
+            <select id="job-mode" name="mode">
+              <option value="install" data-i18n="jobModeInstall">新建安装</option>
+              <option value="update" data-i18n="jobModeUpdate">更新游戏</option>
+            </select>
+            <p class="hint" data-i18n="jobModeHint">更新仅把新文件合并到已有游戏目录，不改动快捷方式、封面、启动选项等 Steam 资源。</p>
+          </div>
+          <div class="field">
             <label for="job-kind" data-i18n="jobKind">安装类型</label>
             <select id="job-kind" name="kind" aria-describedby="rom-hint">
               <option value="game" data-i18n="game">PC 游戏</option>
@@ -158,6 +166,11 @@
           <div class="field">
             <label for="game-name" data-i18n="jobName">游戏名称 <span class="muted">（必填）</span></label>
             <input id="game-name" name="name" required maxlength="160" placeholder="输入游戏名称" data-i18n-placeholder="namePlaceholder">
+          </div>
+          <div class="field" id="update-target-field" hidden>
+            <label for="update-target" data-i18n="updateTarget">目标游戏目录（必填）</label>
+            <input id="update-target" name="target" spellcheck="false" placeholder="例如 /home/deck/Games/MyGame" aria-describedby="update-target-hint">
+            <p id="update-target-hint" class="hint" data-i18n="updateTargetHint">必须是已存在的目录，且位于用户主目录或 /run/media/用户名 下。</p>
           </div>
           <fieldset class="sources">
             <legend data-i18n="sources">安装来源</legend>
