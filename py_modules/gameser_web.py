@@ -3,6 +3,8 @@ import base64
 import os
 import tempfile
 from gameser_art import artwork, MAX_IMAGE
+from gameser_mcp import McpServer
+import gameser_cloudtools as cloudtools
 import hmac
 import ipaddress
 import json
@@ -50,6 +52,7 @@ class Web:
         self.loop = asyncio.get_running_loop()
         self.queue = queue
         self.cover_slots = asyncio.Semaphore(3)
+        self.mcp = McpServer(queue, self)
         self.plugin_dir = plugin_dir
         self.config = config
         self.refresh_token()
@@ -136,7 +139,9 @@ class Web:
                         except (ValueError, UnicodeError):
                             raise ValueError('请求不是有效的 JSON。') from None
                     future = asyncio.run_coroutine_threadsafe(web.route(self.path, post, payload, editable), web.loop)
-                    self.reply(*future.result(timeout=55 if self.path.endswith('/cover') else 15))
+                    slow = (self.path.endswith('/cover') or self.path == '/mcp'
+                            or self.path == '/api/cloudtools/login')
+                    self.reply(*future.result(timeout=55 if slow else 15))
                 except ValueError as error:
                     self.reply(400, {'error': str(error)})
                 except (OSError, TimeoutError):
@@ -146,6 +151,33 @@ class Web:
         return Handler
 
     async def route(self, path, post, payload, editable=True):
+        if path == '/mcp':
+            if not post:
+                return 405, {'error': 'MCP 服务只接受 POST 请求。'}
+            response = self.mcp.handle(payload, editable)
+            return (202, b'') if response is None else (200, response)
+        if path == '/api/cloudtools/status' and not post:
+            return 200, {'baidu': cloudtools.tool_status('baidu', self.queue.settings),
+                         'baidu_install': cloudtools.install_status('baidu'),
+                         'quark': cloudtools.tool_status('quark', self.queue.settings),
+                         'quark_install': cloudtools.install_status('quark'),
+                         'quark_login': cloudtools.quark_login_status(),
+                         'mcp_endpoint': '/mcp'}
+        if path in ('/api/cloudtools/install', '/api/cloudtools/login') and post:
+            if not editable:
+                return 403, {'error': '云盘工具只能在本机管理。'}
+            provider = payload.get('provider') if isinstance(payload, dict) else None
+            if path == '/api/cloudtools/install':
+                if self.config is None:
+                    raise ValueError('设置服务不可用。')
+                cloudtools.start_install(provider, self.queue.settings, self.queue.home, self.config.update)
+                return 200, cloudtools.install_status(provider)
+            if provider == 'baidu':
+                return 200, cloudtools.login_baidu(self.queue.settings, payload)
+            if provider == 'quark':
+                cloudtools.start_quark_login(self.queue.settings, payload)
+                return 200, cloudtools.quark_login_status()
+            return 400, {'error': '不支持的网盘。'}
         if path == '/api/settings' and self.config is not None:
             if post:
                 if not editable:

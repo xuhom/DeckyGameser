@@ -12,6 +12,23 @@ from gameser_settings import Settings
 class FixtureQueue:
     def __init__(self):
         self.jobs = []
+        self.settings = {}
+        self.home = Path(tempfile.gettempdir())
+        self.tasks = set()
+        self.claimed = None
+
+    @property
+    def items(self):
+        return {job['id']: job for job in self.jobs}
+
+    def save(self):
+        pass
+
+    def public(self, item):
+        return dict(item)
+
+    def root(self, value):
+        return self.home
 
     def add(self, payload):
         item = {'id': '0' * 32, 'name': payload['name'], 'status': 'queued'}
@@ -125,3 +142,43 @@ class WebTest(unittest.IsolatedAsyncioTestCase):
         self.web.refresh_token()
         self.assertNotIn(self.web.token, ('', original, token))
         self.assertEqual((await self.request('/api/jobs', headers=new_auth))[0], 401)
+
+    async def test_mcp_endpoint(self):
+        auth = {'Authorization': f'Bearer {self.web.token}', 'Content-Type': 'application/json'}
+        self.assertEqual((await self.request('/mcp'))[0], 401)
+        status, raw = await self.request('/mcp', 'POST', auth)
+        self.assertEqual((status, json.loads(raw)['error']['code']), (200, -32600))
+
+        async def call(payload):
+            status, raw = await self.request('/mcp', 'POST', auth, json.dumps(payload))
+            self.assertEqual(status, 200)
+            return json.loads(raw)
+
+        initialized = await call({'jsonrpc': '2.0', 'id': 1, 'method': 'initialize', 'params': {}})
+        self.assertEqual(initialized['result']['serverInfo']['name'], 'decky-gameser')
+        self.assertIn('tools', initialized['result']['capabilities'])
+        tools = await call({'jsonrpc': '2.0', 'id': 2, 'method': 'tools/list'})
+        names = {tool['name'] for tool in tools['result']['tools']}
+        self.assertIn('gameser_create_task', names)
+        self.assertIn('gameser_install_cloud_tool', names)
+        status = await call({'jsonrpc': '2.0', 'id': 3, 'method': 'tools/call',
+                             'params': {'name': 'gameser_status', 'arguments': {}}})
+        self.assertIn('installing', status['result']['content'][0]['text'])
+        created = await call({'jsonrpc': '2.0', 'id': 4, 'method': 'tools/call',
+                              'params': {'name': 'gameser_create_task',
+                                         'arguments': {'name': 'MCP game', 'links': ['https://example.com/a.zip']}}})
+        self.assertIn('MCP game', created['result']['content'][0]['text'])
+        jobs = await call({'jsonrpc': '2.0', 'id': 5, 'method': 'tools/call',
+                           'params': {'name': 'gameser_list_jobs', 'arguments': {}}})
+        self.assertIn('MCP game', jobs['result']['content'][0]['text'])
+        unknown = await call({'jsonrpc': '2.0', 'id': 6, 'method': 'tools/call',
+                              'params': {'name': 'nope', 'arguments': {}}})
+        self.assertTrue(unknown['result']['isError'])
+        missing = await call({'jsonrpc': '2.0', 'id': 7, 'method': 'no/such/method'})
+        self.assertEqual(missing['error']['code'], -32601)
+        batch = await call([{'jsonrpc': '2.0', 'id': 8, 'method': 'ping'},
+                            {'jsonrpc': '2.0', 'method': 'notifications/initialized'}])
+        self.assertEqual(batch, [{'jsonrpc': '2.0', 'id': 8, 'result': {}}])
+        status, raw = await self.request('/mcp', 'POST', auth,
+                                         json.dumps({'jsonrpc': '2.0', 'method': 'notifications/initialized'}))
+        self.assertEqual((status, raw), (202, b''))

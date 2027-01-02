@@ -59,6 +59,8 @@ main { padding-block-end: var(--space-3xl); }
 .settings-group, .secret-fields { display: grid; gap: var(--space-md); min-inline-size: 0; }
 .settings-group { margin: 0; border: var(--rule-hairline); border-radius: var(--radius-sm); padding: var(--space-md); }
 .settings-group legend { padding-inline: var(--space-xs); }
+.cloudtool { display: grid; gap: var(--space-sm); padding-block: var(--space-xs); }
+.cloudtool-status { margin: 0; }
 .field { display: grid; gap: var(--space-xs); min-inline-size: 0; }
 label, legend { color: var(--color-secondary); font-weight: 600; }
 .hint, .muted { color: var(--color-muted); font-size: var(--text-sm); font-weight: 400; }

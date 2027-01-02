@@ -9,7 +9,7 @@ from gameser_shares import validate_resolver_url
 DEFAULTS = dict(game_root='', rom_root='', download_root='', web_host='127.0.0.1', web_port=8097,
                 language='zh-CN', default_launch_options='',
                 share_resolver_url='', share_resolver_token='', steamgriddb_api_key='', archive_passwords=[],
-                web_access_token='')
+                web_access_token='', baidu_cli_path='', baidu_config_dir='', quark_cli_path='')
 SECRET = {'share_resolver_token', 'steamgriddb_api_key', 'archive_passwords', 'web_access_token'}
 
 

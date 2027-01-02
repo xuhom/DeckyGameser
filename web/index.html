@@ -89,6 +89,30 @@
               <label class="toggle"><input id="clear-resolver" type="checkbox"><span data-i18n="clearResolverToken"></span></label>
             </div>
           </fieldset>
+          <fieldset id="cloudtools-settings" class="settings-group" hidden>
+            <legend data-i18n="cloudToolsSettings">云盘工具</legend>
+            <p class="hint" data-i18n="cloudToolsHint"></p>
+            <div class="cloudtool" id="baidu-tool">
+              <p class="cloudtool-status"><strong>百度</strong> <span id="baidu-tool-status" data-i18n="notInstalled">未安装</span></p>
+              <button id="install-baidu" class="quiet" type="button" data-i18n="installTool">一键安装</button>
+              <div class="secret-fields" id="baidu-login-fields">
+                <div class="field"><label for="baidu-bduss" data-i18n="bdussLabel">BDUSS</label><input id="baidu-bduss" type="password" autocomplete="off" spellcheck="false"></div>
+                <div class="field"><label for="baidu-stoken" data-i18n="stokenLabel">STOKEN</label><input id="baidu-stoken" type="password" autocomplete="off" spellcheck="false"></div>
+                <button id="login-baidu" class="quiet" type="button" data-i18n="loginTool">登录</button>
+              </div>
+            </div>
+            <div class="cloudtool" id="quark-tool">
+              <p class="cloudtool-status"><strong>夸克</strong> <span id="quark-tool-status" data-i18n="notInstalled">未安装</span></p>
+              <button id="install-quark" class="quiet" type="button" data-i18n="installTool">一键安装</button>
+              <div class="secret-fields" id="quark-login-fields" hidden>
+                <div class="field"><label for="quark-token" data-i18n="quarkTokenLabel">授权码（可选）</label><input id="quark-token" type="password" autocomplete="off" spellcheck="false" aria-describedby="quark-login-hint"><p id="quark-login-hint" class="hint" data-i18n="quarkLoginHint"></p></div>
+                <button id="login-quark" class="quiet" type="button" data-i18n="startQuarkLogin">开始登录</button>
+                <p id="quark-login-status" class="hint" role="status"></p>
+                <p id="quark-login-urls" class="hint"></p>
+              </div>
+            </div>
+            <p class="hint"><span data-i18n="mcpLabel"></span>: <code id="mcp-endpoint"></code></p>
+          </fieldset>
           <fieldset id="art-settings" class="settings-group" hidden>
             <legend data-i18n="secretsSettings">封面与解压</legend>
             <p class="hint"><span data-i18n="steamgriddb_api_key"></span>: <span id="grid-key-status"></span></p>

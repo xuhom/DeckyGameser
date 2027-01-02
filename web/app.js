@@ -38,6 +38,8 @@ let pollTimer;
 let settings = null;
 let settingsBusy = false;
 let settingsDirty = false;
+let cloudTools = null;
+let cloudToolsBusy = false;
 let connectionKey = "locked";
 const publicFields = ["game_root", "rom_root", "download_root", "default_launch_options", "web_host", "web_port", "language", "share_resolver_url"];
 
@@ -52,6 +54,7 @@ function applyLanguage() {
   connection($("connection").dataset.state, connectionKey);
   if (token) renderJobs([...rows.values()].map(({ job }) => job), false);
   renderSettingsState();
+  renderCloudTools();
   if (deleteTarget) describeDeletion(rows.get(deleteTarget)?.job);
 }
 
@@ -147,6 +150,12 @@ function lock(text = "") {
   settings = null;
   settingsBusy = false;
   settingsDirty = false;
+  cloudTools = null;
+  cloudToolsBusy = false;
+  setText($("baidu-tool-status"), t("notInstalled"));
+  setText($("quark-tool-status"), t("notInstalled"));
+  setText($("quark-login-status"), "");
+  $("quark-login-urls").textContent = "";
   $("settings-form").reset();
   syncSettings();
   $("jobs").replaceChildren();
@@ -185,6 +194,7 @@ async function connect(key) {
     renderJobs(jobs);
     $("new-job").focus({ preventScroll: true });
     void loadSettings(current);
+    void loadCloudTools(current);
     schedulePoll();
   } catch (error) {
     if (current !== session) return;
@@ -213,7 +223,7 @@ function syncSettings() {
     if (field === "language") control.disabled = !settings?.editable;
     else control.readOnly = !settings?.editable;
   }
-  for (const id of ["directory-settings", "web-settings", "cloud-settings", "art-settings"]) $(id).hidden = !settings;
+  for (const id of ["directory-settings", "web-settings", "cloud-settings", "cloudtools-settings", "art-settings"]) $(id).hidden = !settings;
   for (const id of ["resolver-token-edit", "archive-secrets-edit", "save-settings"]) $(id).hidden = !settings?.editable;
   for (const id of ["grid-key", "resolver-token", "archive-passwords"]) $(id).disabled = false;
   const root = settings?.game_root || "";
@@ -312,6 +322,117 @@ async function saveSettings(event) {
     }
   }
 }
+
+async function loadCloudTools(current = session) {
+  try {
+    const result = await api("/api/cloudtools/status");
+    if (current !== session) return;
+    cloudTools = result;
+  } catch (error) {
+    if (current !== session || authFailure(error)) return;
+    return;
+  }
+  renderCloudTools();
+}
+
+function toolStateKey(tool, install) {
+  if (install?.state === "running") return "toolInstalling";
+  if (install?.state === "error") return "toolInstallFailed";
+  if (!tool?.installed) return "notInstalled";
+  return tool.login?.state === "signed_in" ? "signedIn" : "notSignedIn";
+}
+
+function renderCloudTools() {
+  const data = cloudTools;
+  setText($("baidu-tool-status"), data ? t(toolStateKey(data.baidu, data.baidu_install)) : "…");
+  setText($("quark-tool-status"), data ? t(toolStateKey(data.quark, data.quark_install)) : "…");
+  const busy = cloudToolsBusy || data?.baidu_install?.state === "running" || data?.quark_install?.state === "running";
+  $("install-baidu").disabled = busy || !settings?.editable;
+  $("install-quark").disabled = busy || !settings?.editable;
+  $("baidu-login-fields").hidden = !data?.baidu?.installed || !settings?.editable;
+  $("quark-login-fields").hidden = !data?.quark?.installed || !settings?.editable;
+  const quarkLogin = data?.quark_login;
+  if (quarkLogin?.state === "running") {
+    setText($("quark-login-status"), t("quarkLoginRunning"));
+    $("quark-login-urls").textContent = (quarkLogin.urls || []).join("  ");
+  } else if (quarkLogin?.state === "done") {
+    setText($("quark-login-status"), t("signedIn"));
+    $("quark-login-urls").textContent = "";
+  } else if (quarkLogin?.state === "failed") {
+    setText($("quark-login-status"), t("quarkLoginFailed", { detail: quarkLogin.detail || "" }));
+    $("quark-login-urls").textContent = "";
+  } else {
+    setText($("quark-login-status"), "");
+    $("quark-login-urls").textContent = "";
+  }
+  $("mcp-endpoint").textContent = `${location.origin}/mcp`;
+}
+
+async function pollCloudTools(current, predicate, attempts = 90) {
+  for (let i = 0; i < attempts; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+    if (current !== session) return;
+    await loadCloudTools(current);
+    if (predicate()) return;
+  }
+}
+
+async function installCloudTool(provider) {
+  if (!token || cloudToolsBusy || !settings?.editable) return;
+  cloudToolsBusy = true;
+  message("settings-message", t("installStarted"));
+  renderCloudTools();
+  try {
+    await api("/api/cloudtools/install", { method: "POST", body: { provider } });
+    const current = session;
+    await pollCloudTools(current, () => ["done", "error"].includes(cloudTools?.[`${provider}_install`]?.state));
+    const job = cloudTools?.[`${provider}_install`];
+    if (current === session) {
+      message("settings-message", job?.state === "done"
+        ? job.detail || t("installDone") : t("installFailed", { detail: job?.detail || "" }));
+    }
+  } catch (error) {
+    if (!authFailure(error)) message("settings-message", error.message);
+  } finally {
+    cloudToolsBusy = false;
+    renderCloudTools();
+  }
+}
+
+$("install-baidu").addEventListener("click", () => void installCloudTool("baidu"));
+$("install-quark").addEventListener("click", () => void installCloudTool("quark"));
+
+$("login-baidu").addEventListener("click", async () => {
+  const bduss = $("baidu-bduss").value.trim();
+  const stoken = $("baidu-stoken").value.trim();
+  if (!bduss || !stoken) {
+    message("settings-message", t("baiduLoginNeeded"));
+    return;
+  }
+  try {
+    await api("/api/cloudtools/login", { method: "POST", body: { provider: "baidu", bduss, stoken } });
+    $("baidu-bduss").value = "";
+    $("baidu-stoken").value = "";
+    message("settings-message", t("loginDone"), "success");
+    await loadCloudTools(session);
+  } catch (error) {
+    if (!authFailure(error)) message("settings-message", error.message);
+  }
+});
+
+$("login-quark").addEventListener("click", async () => {
+  const current = session;
+  try {
+    const body = { provider: "quark" };
+    const code = $("quark-token").value.trim();
+    if (code) body.token = code;
+    await api("/api/cloudtools/login", { method: "POST", body });
+    $("quark-token").value = "";
+    await pollCloudTools(current, () => ["done", "failed"].includes(cloudTools?.quark_login?.state));
+  } catch (error) {
+    if (current === session && !authFailure(error)) message("settings-message", error.message);
+  }
+});
 
 function schedulePoll() {
   clearTimeout(pollTimer);
